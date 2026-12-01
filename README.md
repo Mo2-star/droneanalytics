@@ -42,7 +42,7 @@ Launcher modes (`run.py`):
 
 1. **Telemetry missions:** the bundled sample (`Drone_Forensics_Dataset.csv`) loads on start.
    Pick a mission in the header to see its flight path, camera footprints and coverage
-   heatmap. *Upload CSV* replaces the data with your own CSV (columns `Mission_ID`,
+   heatmap. *Add files* appends one or more CSV/SRT files (CSV columns `Mission_ID`,
    `Latitude`, `Longitude`, `Altitude_m`, optional `Heading`) or a DJI `.srt` file.
 2. **Mission planning:** draw a polygon on the map; the planner returns a lawnmower flight
    path. Choose a drone to get a feasibility check (flight time vs. battery). Areas that would
@@ -211,8 +211,8 @@ npm test
 
 ## Notes
 
-- The dashboard uses an in-memory backend store. A valid telemetry upload replaces the current mission dataset for the session; repeated uploads refresh the map even when the mission ID is unchanged.
-- Only a valid CSV/SRT upload replaces telemetry; rejected uploads preserve it. Custom drones and uploaded mission registrations are also reset on restart.
+- The dashboard uses an in-memory backend store. Telemetry uploads append files for the session. Select a mission in the left file panel; duplicate mission IDs are isolated.
+- A batch is validated before committing; rejected uploads preserve existing telemetry. Delete uploaded files individually in the left panel. Custom drones and uploaded mission registrations are also reset on restart.
 - `task3_data/` and `task4_data/` are optional local datasets, excluded from Git. Real-data tests skip when their fixtures are absent. No imagery is bundled in a source checkout.
 - Map basemaps need an internet connection. Leaflet styles are bundled locally; dark maps use Stadia Maps, light maps OpenStreetMap, satellite maps Esri and topographic maps OpenTopoMap. Stadia Maps serves localhost without a key but returns 401 on other domains, so a hosted deployment needs a Stadia API key (or a different dark basemap). Changing styles keeps mission overlays and the current view. Run this application on loopback as configured; it has no user authentication.
 - Image missions and Task 4 references are validated before replacing existing files. An invalid replacement preserves the previous upload.
