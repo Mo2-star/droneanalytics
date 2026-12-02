@@ -11,7 +11,13 @@ import csv
 import math
 from uuid import uuid4
 from backend.services.telemetry import _build_projection_mosaic, _mosaic_projection_data, _parse_csv, _row_to_footprint
-from backend.config import MAX_CSV_UPLOAD_BYTES, MAX_HEATMAP_CELLS
+from backend.config import (
+    MAX_CSV_UPLOAD_BYTES,
+    MAX_HEATMAP_CELLS,
+    MAX_STORED_TELEMETRY_ROWS,
+    MAX_TELEMETRY_BATCH_BYTES,
+    MAX_TELEMETRY_UPLOAD_FILES,
+)
 from backend.state import _missions
 
 router = APIRouter()
@@ -293,7 +299,8 @@ async def project_gps_to_pixel(
     }
 
 
-async def _parse_upload(file: UploadFile):
+async def _parse_upload(file: UploadFile) -> tuple[dict[str, list[dict]], int]:
+    """Read and parse one CSV/SRT upload. Returns (missions, raw byte count)."""
     filename = (file.filename or "").lower()
     raw = await file.read(MAX_CSV_UPLOAD_BYTES + 1)
     if len(raw) > MAX_CSV_UPLOAD_BYTES:
@@ -312,18 +319,31 @@ async def _parse_upload(file: UploadFile):
             raise HTTPException(status_code=400, detail="Only CSV or SRT files are accepted.")
     except (ValueError, csv.Error) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return parsed
+    return parsed, len(raw)
 
 
 @router.post("/upload")
 async def upload_csv(file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None)):
+    """Add one or more CSV/SRT files to the in-memory telemetry store."""
     incoming = ([file] if file else []) + (files or [])
     if not incoming:
         raise HTTPException(status_code=400, detail="Select at least one file.")
+    if len(incoming) > MAX_TELEMETRY_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Too many files (max {MAX_TELEMETRY_UPLOAD_FILES} per upload).",
+        )
     pending = {}
+    batch_bytes = 0
     # Validate the whole batch before changing the active dataset.
     for item in incoming:
-        parsed = await _parse_upload(item)
+        parsed, size = await _parse_upload(item)
+        batch_bytes += size
+        if batch_bytes > MAX_TELEMETRY_BATCH_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Upload too large (max {MAX_TELEMETRY_BATCH_BYTES // (1024 * 1024)} MB in total).",
+            )
         file_id = uuid4().hex
         for original, rows in parsed.items():
             mid = original
@@ -333,7 +353,17 @@ async def upload_csv(file: UploadFile | None = File(None), files: list[UploadFil
                 row['_file_id'] = file_id
                 row['_filename'] = item.filename
             pending[mid] = rows
-    # No await between collision check and commit for the final batch.
+    # No await between these checks and the commit, so concurrent uploads can't interleave.
+    stored_rows = sum(len(rows) for rows in _missions.values())
+    new_rows = sum(len(rows) for rows in pending.values())
+    if stored_rows + new_rows > MAX_STORED_TELEMETRY_ROWS:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"Telemetry store is full ({stored_rows:,} of {MAX_STORED_TELEMETRY_ROWS:,} rows used, "
+                f"this upload adds {new_rows:,}). Delete some files and try again."
+            ),
+        )
     for mid in list(pending):
         if mid in _missions:
             pending[uuid4().hex] = pending.pop(mid)

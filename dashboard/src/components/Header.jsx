@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
+import { missionLabels } from '../utils/missionLabels';
 
 export default function Header({
   lang,
@@ -15,6 +16,7 @@ export default function Header({
   uploadStatus,
 }) {
   const fileRef = useRef(null);
+  const labels = useMemo(() => missionLabels(missions), [missions]);
 
   function handleFileChange(event) {
     const files = Array.from(event.target.files || []);
@@ -40,7 +42,7 @@ export default function Header({
             <option value="">{t('selectOpt')}</option>
             {missions.map((mission) => (
               <option key={mission.mission_id} value={mission.mission_id}>
-                {mission.original_mission_id || mission.mission_id} - {mission.drone_id} ({mission.waypoints})
+                {labels.get(mission.mission_id)} - {mission.drone_id} ({mission.waypoints})
               </option>
             ))}
           </select>

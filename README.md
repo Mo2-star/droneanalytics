@@ -42,8 +42,10 @@ Launcher modes (`run.py`):
 
 1. **Telemetry missions:** the bundled sample (`Drone_Forensics_Dataset.csv`) loads on start.
    Pick a mission in the header to see its flight path, camera footprints and coverage
-   heatmap. *Upload CSV* replaces the data with your own CSV (columns `Mission_ID`,
-   `Latitude`, `Longitude`, `Altitude_m`, optional `Heading`) or a DJI `.srt` file.
+   heatmap. *Upload CSV* (or *Telemetry files → + Add files* in the sidebar, which also accepts
+   drag-and-drop) adds one or more CSV files (columns `Mission_ID`, `Latitude`, `Longitude`,
+   `Altitude_m`, optional `Heading`, `Gimbal_Pitch`, `Gimbal_Yaw`) or DJI `.srt` files to the
+   missions already loaded. Each file can be removed again with its *×* button.
 2. **Mission planning:** draw a polygon on the map; the planner returns a lawnmower flight
    path. Choose a drone to get a feasibility check (flight time vs. battery). Areas that would
    need more than 50,000 waypoints are rejected with a hint to shrink the area or raise the altitude.
@@ -101,7 +103,8 @@ image upload, 256 MB preview cache, 250k heatmap cells, 40 MP mosaic canvas
 ### Missions
 
 - `GET /missions`
-- `POST /upload`
+- `POST /upload` (multipart field `files`, repeatable; the single-file field `file` still works)
+- `DELETE /upload/{file_id}` (removes every mission that came from that file)
 - `GET /mission/{mission_id}/footprints`
 - `GET /mission/{mission_id}/heatmap?resolution_m=200`
 - `GET /mission/{mission_id}/heatmap?resolution_m=200&drone_id=DRN_A`
@@ -211,8 +214,8 @@ npm test
 
 ## Notes
 
-- The dashboard uses an in-memory backend store. A valid telemetry upload replaces the current mission dataset for the session; repeated uploads refresh the map even when the mission ID is unchanged.
-- Only a valid CSV/SRT upload replaces telemetry; rejected uploads preserve it. Custom drones and uploaded mission registrations are also reset on restart.
+- The dashboard uses an in-memory backend store. Telemetry uploads are added to the missions already loaded, not swapped for them. When an uploaded Mission_ID is already taken (by the bundled sample or an earlier file), the mission gets a new internal ID and keeps its original name for display; the mission dropdown adds the filename when two missions share a name.
+- A batch of CSV/SRT files is validated as a whole: if any file is invalid, nothing from that batch is added. Limits: 50 MB per file, 50 files and 200 MB per upload, and 500,000 telemetry rows held in memory in total. When the store is full, delete files from the sidebar to make room. Telemetry, custom drones and uploaded mission registrations are reset on restart.
 - `task3_data/` and `task4_data/` are optional local datasets, excluded from Git. Real-data tests skip when their fixtures are absent. No imagery is bundled in a source checkout.
 - Map basemaps need an internet connection. Leaflet styles are bundled locally; dark maps use Stadia Maps, light maps OpenStreetMap, satellite maps Esri and topographic maps OpenTopoMap. Stadia Maps serves localhost without a key but returns 401 on other domains, so a hosted deployment needs a Stadia API key (or a different dark basemap). Changing styles keeps mission overlays and the current view. Run this application on loopback as configured; it has no user authentication.
 - Image missions and Task 4 references are validated before replacing existing files. An invalid replacement preserves the previous upload.

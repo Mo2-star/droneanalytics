@@ -190,10 +190,8 @@ button,
   flex-direction: column;
   gap: 0;
 }
-html[dir="rtl"] .panel {
-  border-right: none;
-  border-left: 1px solid var(--border);
-}
+/* .main is forced LTR (see "Telemetry file management" below), so the panel
+   sits on the left in both languages and keeps its border on the right. */
 
 .panel-section {
   padding: 16px;

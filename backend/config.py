@@ -5,7 +5,10 @@ from models import CameraConfig
 from models import GimbalMode
 
 # Resource limits (protect memory on large inputs)
-MAX_CSV_UPLOAD_BYTES = 50 * 1024 * 1024        # CSV / SRT telemetry
+MAX_CSV_UPLOAD_BYTES = 50 * 1024 * 1024        # CSV / SRT telemetry, per file
+MAX_TELEMETRY_UPLOAD_FILES = 50                 # CSV / SRT files in one upload request
+MAX_TELEMETRY_BATCH_BYTES = 200 * 1024 * 1024   # CSV / SRT total, all files in one upload
+MAX_STORED_TELEMETRY_ROWS = 500_000             # all telemetry missions kept in memory
 MAX_IMAGE_UPLOAD_FILES = 2000
 MAX_IMAGE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # total, all images in one upload
 PREVIEW_CACHE_MAX_BYTES = 256 * 1024 * 1024     # mosaic PNG cache
