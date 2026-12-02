@@ -380,6 +380,7 @@ export default function Sidebar({
     { key: 'footprints', label: t('layerFootprints'), id: 'toggleFP' },
     { key: 'heatmap', label: t('layerHeatmap'), id: 'toggleHM' },
     { key: 'markers', label: t('layerWP'), id: 'toggleWP' },
+    { key: 'viewDirection', label: t('layerView'), id: 'toggleView' },
   ];
 
   const saveDisabledReason = !selectedDrone

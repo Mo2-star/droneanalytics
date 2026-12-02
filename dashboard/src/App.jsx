@@ -29,6 +29,7 @@ const DEFAULT_LAYER_VISIBILITY = {
   footprints: true,
   heatmap: true,
   markers: true,
+  viewDirection: true,
 };
 
 export default function App() {
