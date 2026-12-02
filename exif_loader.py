@@ -20,6 +20,7 @@ Dataset notes (SEKI SouthFork, 2024-04-30):
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -135,6 +136,38 @@ def _extract_gps(exif_data: dict[int, Any]) -> dict | None:
     }
 
 
+# DJI writes gimbal angles into the XMP packet, usually as attributes
+# (drone-dji:GimbalPitchDegree="-90.00") and sometimes as elements
+# (<drone-dji:GimbalPitchDegree>-90.00</drone-dji:GimbalPitchDegree>).
+_ANGLE_NUM = r'\s*(?:=\s*["\']|>)\s*([+-]?\d+(?:\.\d+)?)'
+_GIMBAL_PITCH_RE = re.compile(r'GimbalPitch(?:Degree)?' + _ANGLE_NUM)
+_GIMBAL_YAW_RE   = re.compile(r'GimbalYaw(?:Degree)?' + _ANGLE_NUM)
+
+
+def _extract_dji_gimbal(xmp: Any) -> dict:
+    """
+    Pull DJI gimbal pitch/yaw out of a raw XMP packet.
+
+    Returns {"gimbal_pitch": float|None, "gimbal_yaw": float|None}.
+    A value is None when the tag is absent — unlike metadata_reader, this
+    never substitutes a nadir default, so callers can tell "measured straight
+    down" apart from "no gimbal data at all".
+    """
+    if isinstance(xmp, bytes):
+        xmp = xmp.decode("utf-8", errors="ignore")
+    if not isinstance(xmp, str) or not xmp:
+        return {"gimbal_pitch": None, "gimbal_yaw": None}
+
+    def first(pattern: re.Pattern) -> float | None:
+        m = pattern.search(xmp)
+        if not m:
+            return None
+        value = float(m.group(1))
+        return value if math.isfinite(value) else None
+
+    return {"gimbal_pitch": first(_GIMBAL_PITCH_RE), "gimbal_yaw": first(_GIMBAL_YAW_RE)}
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -160,7 +193,8 @@ def load_image_dir(
     -------
     list[dict]  One dict per valid image, containing:
                   path, lat, lon, agl_m, alt_ellipsoid_m, timestamp,
-                  heading, width_px, height_px, fov_h, fov_v
+                  heading, gimbal_pitch, gimbal_yaw, width_px, height_px,
+                  fov_h, fov_v
 
     Raises
     ------
@@ -195,7 +229,8 @@ def load_image_dir(
             gps = _extract_gps(exif_data)
             if gps is None:
                 continue
-            raw.append({**gps, "path": str(path)})
+            gimbal = _extract_dji_gimbal(getattr(img, "info", {}).get("xmp"))
+            raw.append({**gps, **gimbal, "path": str(path)})
         except Exception:
             continue
 
@@ -219,6 +254,8 @@ def load_image_dir(
             "alt_ellipsoid_m": r["alt_ellipsoid_m"],
             "timestamp":       r["timestamp"],
             "heading":         prev_heading,
+            "gimbal_pitch":    r["gimbal_pitch"],   # DJI convention, None if absent
+            "gimbal_yaw":      r["gimbal_yaw"],     # degrees from North, None if absent
             "width_px":        RICOH_GR_II_W_PX,
             "height_px":       RICOH_GR_II_H_PX,
             "fov_h":           RICOH_GR_II_FOV_H,

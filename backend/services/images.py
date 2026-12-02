@@ -15,6 +15,7 @@ import math
 import re
 import time
 from backend.config import BASE_DIR, _DEFAULT_IMAGE_MISSION_DIRS
+from backend.services.camera_view import camera_view_fields
 from backend.state import _image_missions
 
 
@@ -75,11 +76,20 @@ def _image_row_to_footprint(row: dict) -> Optional[dict]:
             ),
         )
         result = FootprintCalculator(telemetry).compute()
+        view = camera_view_fields(
+            telemetry.position,
+            flight_heading_deg=row["heading"],
+            fov_h=row["fov_h"],
+            fov_v=row["fov_v"],
+            gimbal_yaw_deg=row.get("gimbal_yaw"),
+            dji_gimbal_pitch_deg=row.get("gimbal_pitch"),
+        )
         return {
             "nadir":    {"lat": row["lat"], "lon": row["lon"]},
             "corners":  [{"lat": c.lat, "lon": c.lon} for c in result.corners],
             "width_m":  round(result.ground_width_m, 1),
             "height_m": round(result.ground_height_m, 1),
+            **view,
             "altitude_m": row["agl_m"],
             "timestamp":  row.get("timestamp", ""),
             "filename":   Path(row["path"]).name,

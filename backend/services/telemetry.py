@@ -10,6 +10,7 @@ import io
 import math
 import numpy as np
 from backend.config import DEFAULT_CSV, _DEFAULT_CAMERA
+from backend.services.camera_view import camera_view_fields, parse_optional_angle
 from backend.state import _missions
 
 
@@ -60,6 +61,14 @@ def _row_to_footprint(row: dict) -> Optional[dict]:
             camera=_DEFAULT_CAMERA,
         )
         result = FootprintCalculator(telemetry).compute()
+        view = camera_view_fields(
+            telemetry.position,
+            flight_heading_deg=heading,
+            fov_h=_DEFAULT_CAMERA.fov_h,
+            fov_v=_DEFAULT_CAMERA.fov_v,
+            gimbal_yaw_deg=parse_optional_angle(row.get("Gimbal_Yaw", row.get("gimbal_yaw"))),
+            dji_gimbal_pitch_deg=parse_optional_angle(row.get("Gimbal_Pitch", row.get("gimbal_pitch"))),
+        )
         return {
             "nadir":  {"lat": lat, "lon": lon},
             "corners": [
@@ -67,6 +76,7 @@ def _row_to_footprint(row: dict) -> Optional[dict]:
             ],
             "width_m":  round(result.ground_width_m, 1),
             "height_m": round(result.ground_height_m, 1),
+            **view,
             "altitude_m": alt,
             "timestamp":  row.get("Timestamp", ""),
             "mission_type": row.get("Mission_Type", ""),
