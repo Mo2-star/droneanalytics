@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { escapeHtml } from '../utils/html';
+import { liveStore, MAX_COVERED } from '../services/liveStore';
 import 'leaflet-draw';
 import 'leaflet-draw/dist/leaflet.draw.css';
 
@@ -22,6 +23,8 @@ const VIEW_COLOR_DERIVED  = '#94a3b8';
 const NEAR_NADIR_DEG = 5;
 // Image-mission overlay colour (telemetry missions use blue/cyan).
 const IMAGE_COLOR = '#a855f7';
+// Live drone overlay (trail, current view, covered area).
+const LIVE_COLOR = '#22c55e';
 
 /**
  * MapContainer — vanilla Leaflet map, initialized once, updated via effects.
@@ -183,6 +186,95 @@ export default function MapContainer({
     nextBaseLayer.addTo(map);
     baseTileLayerRef.current = nextBaseLayer;
   }, [mapStyle]);
+
+  // ── Live drone: marker, trail, current view and covered area ────
+  // Updated straight from the live store (about 4 times a second), without
+  // going through React state, so the rest of the dashboard never re-renders.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+
+    const group = L.layerGroup().addTo(map);
+    const coveredGroup = L.layerGroup().addTo(group);
+    const trailLine = L.polyline([], {
+      color: LIVE_COLOR, weight: 3, opacity: 0.9, interactive: false,
+    }).addTo(group);
+    const viewPolygon = L.polygon([], {
+      color: LIVE_COLOR, weight: 2, dashArray: '5 4', fillColor: LIVE_COLOR, fillOpacity: 0.18, interactive: false,
+    });
+    let marker = null;
+    const coveredLayers = [];
+    let renderedTotal = 0;
+    let epoch = -1;
+    let hadPosition = false;
+
+    const stopFollowing = () => liveStore.setFollow(false);
+    map.on('dragstart', stopFollowing);
+
+    function render() {
+      const live = liveStore.getState();
+
+      if (live.epoch !== epoch) {            // trail was cleared or a new flight began
+        coveredGroup.clearLayers();
+        coveredLayers.length = 0;
+        renderedTotal = 0;
+        epoch = live.epoch;
+        hadPosition = false;
+      }
+
+      trailLine.setLatLngs(live.trail);
+
+      const fresh = Math.min(live.coveredTotal - renderedTotal, live.covered.length);
+      for (let i = live.covered.length - fresh; i < live.covered.length; i += 1) {
+        const polygon = L.polygon(live.covered[i], {
+          stroke: false, fillColor: LIVE_COLOR, fillOpacity: 0.12, interactive: false,
+        }).addTo(coveredGroup);
+        coveredLayers.push(polygon);
+        if (coveredLayers.length > MAX_COVERED) coveredGroup.removeLayer(coveredLayers.shift());
+      }
+      renderedTotal = live.coveredTotal;
+
+      const footprint = live.footprint;
+      const corners = footprint?.view_corners ?? footprint?.corners;
+      if (corners?.length === 4) {
+        viewPolygon.setLatLngs(corners.map((c) => [c.lat, c.lon]));
+        if (!group.hasLayer(viewPolygon)) group.addLayer(viewPolygon);
+      } else if (group.hasLayer(viewPolygon)) {
+        group.removeLayer(viewPolygon);
+      }
+
+      const data = live.data;
+      if (!data || !isNum(data.lat) || !isNum(data.lon)) {
+        if (marker) { group.removeLayer(marker); marker = null; }
+        return;
+      }
+      const position = [data.lat, data.lon];
+      const heading = data.heading_deg ?? data.yaw_deg ?? 0;
+      if (!marker) {
+        marker = L.marker(position, { icon: makeLiveIcon(), interactive: false, keyboard: false, zIndexOffset: 1000 });
+        group.addLayer(marker);
+      } else {
+        marker.setLatLng(position);
+      }
+      const arrow = marker.getElement()?.querySelector('.live-drone-svg');
+      if (arrow) arrow.style.transform = `rotate(${heading}deg)`;
+
+      if (!hadPosition) {                    // first fix of this flight: jump there
+        hadPosition = true;
+        map.setView(position, Math.max(map.getZoom(), 17), { animate: false });
+      } else if (live.follow && !map.getBounds().pad(-0.3).contains(position)) {
+        map.panTo(position);
+      }
+    }
+
+    render();
+    const unsubscribe = liveStore.subscribe(render);
+    return () => {
+      unsubscribe();
+      map.off('dragstart', stopFollowing);
+      map.removeLayer(group);
+    };
+  }, []);
 
   // ── Re-render mission data when fpData / hmData / lang change ───
   useEffect(() => {
@@ -573,6 +665,18 @@ function addLabel(layerGroup, pos, text, color) {
     iconAnchor: [0, 0],
   });
   layerGroup.addLayer(L.marker([pos.lat, pos.lon], { icon }));
+}
+
+/** Marker for the live drone: a dot with an arrow that is rotated to the heading. */
+function makeLiveIcon() {
+  const html = `
+    <svg class="live-drone-svg" width="44" height="44" viewBox="-22 -22 44 44" aria-hidden="true"
+         style="overflow:visible;pointer-events:none">
+      <circle r="9" fill="${LIVE_COLOR}" fill-opacity=".25"/>
+      <circle r="5" fill="${LIVE_COLOR}" stroke="#ffffff" stroke-width="2"/>
+      <path d="M0 -21 L-6 -10 L6 -10 Z" fill="${LIVE_COLOR}" stroke="rgba(0,0,0,.45)" stroke-width=".8"/>
+    </svg>`;
+  return L.divIcon({ className: 'live-drone', html, iconSize: [44, 44], iconAnchor: [22, 22] });
 }
 
 /** Compass name for a bearing, from the translated 8-point list. */

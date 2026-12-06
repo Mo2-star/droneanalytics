@@ -13,6 +13,7 @@ vi.mock('leaflet', () => {
       clearLayers: vi.fn(function () { this.layers = []; }),
       addLayer: vi.fn(function (l) { this.layers.push(l); }),
       bindPopup: vi.fn(), bindTooltip: vi.fn(), on: vi.fn(), getBounds: () => [],
+      setLatLngs: vi.fn(), hasLayer: () => false, removeLayer: vi.fn(),
     };
     state.shapes.push(s);
     return s;
@@ -20,7 +21,7 @@ vi.mock('leaflet', () => {
   const make = (kind) => vi.fn((...args) => shape(kind, args));
   return { default: {
     map: vi.fn(() => {
-      const map = { remove: vi.fn(), addLayer: vi.fn(), addControl: vi.fn(), removeLayer: vi.fn(), hasLayer: () => true, fitBounds: vi.fn(), flyTo: vi.fn(), invalidateSize: vi.fn(), on: vi.fn() };
+      const map = { remove: vi.fn(), addLayer: vi.fn(), addControl: vi.fn(), removeLayer: vi.fn(), hasLayer: () => true, fitBounds: vi.fn(), flyTo: vi.fn(), invalidateSize: vi.fn(), on: vi.fn(), off: vi.fn(), getZoom: () => 11, setView: vi.fn(), panTo: vi.fn() };
       state.maps.push(map);
       return map;
     }),

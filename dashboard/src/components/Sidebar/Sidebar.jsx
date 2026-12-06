@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import TelemetryFiles from './TelemetryFiles';
+import LivePanel from './LivePanel';
 import GsdCalculator from './GsdCalculator';
 import Stats from './Stats';
 import { TaskSectionHeader } from './TaskGuide';
@@ -400,6 +401,7 @@ export default function Sidebar({
 
   return (
     <div className="panel" dir={lang === "he" ? "rtl" : "ltr"}>
+      <LivePanel t={t} />
       <TelemetryFiles missions={telemetryMissions} selected={selectedMission} lang={lang} onSelect={onTelemetrySelect} onUpload={onTelemetryUpload} onDelete={onTelemetryDelete} status={telemetryStatus} />
       <div className="panel-section">
         <TaskSectionHeader lang={lang} taskKey="footprint" />

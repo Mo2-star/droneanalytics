@@ -250,3 +250,33 @@ export async function runRenderJob(spec, { onProgress, signal } = {}) {
   }
   return status.result_url;
 }
+
+// ── Live drone telemetry ────────────────────────────────────────────────────
+
+async function liveRequest(path, options, fallbackMessage) {
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = data?.detail;
+    if (typeof detail === 'string') throw new Error(detail);
+    if (Array.isArray(detail)) throw new Error(detail.map((item) => item.msg).join('; '));
+    throw new Error(fallbackMessage);
+  }
+  return data;
+}
+
+export function connectLive(address, droneId = 'LIVE') {
+  return liveRequest('/live/connect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ address, drone_id: droneId }),
+  }, 'Failed to connect to the drone');
+}
+
+export function disconnectLive() {
+  return liveRequest('/live/disconnect', { method: 'POST' }, 'Failed to disconnect');
+}
+
+export function fetchLiveStatus() {
+  return liveRequest('/live/status', undefined, 'Failed to read live status');
+}
