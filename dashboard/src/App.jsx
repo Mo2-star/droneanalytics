@@ -7,6 +7,7 @@ import { useTheme } from './hooks/useTheme';
 import {
   createCustomDrone,
   fetchDrones,
+  fetchImageFootprints,
   fetchImageMissions,
   fetchImageMosaic,
   fetchMissionData,
@@ -30,6 +31,7 @@ const DEFAULT_LAYER_VISIBILITY = {
   heatmap: true,
   markers: true,
   viewDirection: true,
+  imageMission: true,
 };
 
 export default function App() {
@@ -47,6 +49,8 @@ export default function App() {
   const [selectedImageMission, setSelectedImageMission] = useState('');
   const [imageRevision, setImageRevision] = useState(0);
   const [imageMosaicMeta, setImageMosaicMeta] = useState(null);
+  const [imageFpData, setImageFpData] = useState(null);
+  const [activeImage, setActiveImage] = useState(-1);
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [imagePreviewScale, setImagePreviewScale] = useState(0.12);
   const [imagePreviewMode, setImagePreviewMode] = useState('single');
@@ -244,6 +248,20 @@ export default function App() {
     loadSelectedImageMission();
     return () => { active = false; };
   }, [imagePreviewMode, selectedImageMission, imageRevision, requestImagePreview, cancelImagePreview]);
+
+  // Image-mission footprints (camera positions and where each photo looked) for the map.
+  useEffect(() => {
+    setActiveImage(-1);
+    if (!selectedImageMission) {
+      setImageFpData(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    fetchImageFootprints(selectedImageMission, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setImageFpData(data); })
+      .catch(() => { if (!controller.signal.aborted) setImageFpData(null); });
+    return () => controller.abort();
+  }, [selectedImageMission, imageRevision]);
 
   async function loadDefaultImageMission() {
     setLoading(true);
@@ -585,6 +603,9 @@ export default function App() {
           plannedMission={draftMission}
           onWaypointDragged={handleWaypointDragged}
           mapFocusPoint={mapFocusPoint}
+          imageFpData={imageFpData}
+          activeImage={activeImage}
+          onImageClick={setActiveImage}
         />
       </div>
     </>

@@ -52,6 +52,9 @@ Launcher modes (`run.py`):
 3. **Image missions (mosaic):** in the sidebar, upload geotagged JPGs (GPS EXIF required).
    The mosaic renders in the background; a progress bar with a Cancel button shows the stage.
    *Re-render* recomputes it, *Download Export* gives a ZIP (PNG + georeference files).
+   The selected image mission is also drawn on the map in purple (layer *Image Mission*): one
+   footprint and camera position per photo, with the camera direction read from DJI XMP
+   (`GimbalYawDegree`, `GimbalPitchDegree`). Click a camera position to see what that photo covered.
 4. **Projection:** click the preview (or enter X,Y) to convert pixels to GPS and back.
 
 ## Project layout

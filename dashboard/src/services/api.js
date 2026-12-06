@@ -102,6 +102,11 @@ export async function fetchImageMosaic(missionId) {
   return readJson(response, 'Failed to load image mosaic');
 }
 
+export async function fetchImageFootprints(missionId, options) {
+  const response = await fetch(`/image_mission/${encodeURIComponent(missionId)}/footprints`, options);
+  return readJson(response, 'Failed to load image footprints');
+}
+
 export async function fetchImageMosaicDebug(missionId, force = false) {
   const params = new URLSearchParams();
   if (force) params.append('force', 'true');

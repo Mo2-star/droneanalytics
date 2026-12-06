@@ -248,6 +248,12 @@ class TestObliqueFootprint(unittest.TestCase):
         avg_lon = sum(c.lon for c in fp.corners) / 4
         self.assertLess(avg_lon, self.LON)
 
+    def test_forward_pitch_heading_south_shifts_footprint_south(self):
+        """Heading=180° (South), pitch>0° → footprint centre should be south of nadir."""
+        fp = _make_oblique_footprint(self.LAT, self.LON, self.ALT, pitch=20.0, heading=180.0)
+        avg_lat = sum(c.lat for c in fp.corners) / 4
+        self.assertLess(avg_lat, self.LAT)
+
 
 # ---------------------------------------------------------------------------
 

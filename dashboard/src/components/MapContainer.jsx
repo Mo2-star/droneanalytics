@@ -20,6 +20,8 @@ const VIEW_COLOR_MEASURED = '#f59e0b';
 const VIEW_COLOR_DERIVED  = '#94a3b8';
 // Below this tilt from vertical the camera counts as pointing straight down.
 const NEAR_NADIR_DEG = 5;
+// Image-mission overlay colour (telemetry missions use blue/cyan).
+const IMAGE_COLOR = '#a855f7';
 
 /**
  * MapContainer — vanilla Leaflet map, initialized once, updated via effects.
@@ -36,6 +38,9 @@ const NEAR_NADIR_DEG = 5;
  *  plannedMission – mission planning API response (or null)
  *  onWaypointDragged - callback when user drags a planned waypoint
  *  mapFocusPoint  – { lat, lon, x, y, missionId, target } or null
+ *  imageFpData    – image-mission footprints API response (or null)
+ *  activeImage    – index of the selected image (-1 for none)
+ *  onImageClick   – (idx) => void
  */
 export default function MapContainer({
   fpData,
@@ -50,6 +55,9 @@ export default function MapContainer({
   plannedMission,
   onWaypointDragged,
   mapFocusPoint,
+  imageFpData,
+  activeImage = -1,
+  onImageClick,
 }) {
   const mapRef     = useRef(null); // Leaflet map instance
   const mapDivRef  = useRef(null); // DOM div
@@ -58,6 +66,7 @@ export default function MapContainer({
   const planLayerRef = useRef(null); // Layer for planned mission waypoints
   const focusLayerRef = useRef(null); // Layer for Task 4 selected map point
   const baseTileLayerRef = useRef(null); // active basemap layer
+  const fittedImageDataRef = useRef(null); // image mission the view was last fitted to
   const onPolygonDrawnRef = useRef(onPolygonDrawn);
   useEffect(() => {
     onPolygonDrawnRef.current = onPolygonDrawn;
@@ -84,6 +93,9 @@ export default function MapContainer({
       markers:    L.layerGroup().addTo(map),
       viewDirection: L.layerGroup().addTo(map), // one arrow per waypoint
       viewCone:      L.layerGroup().addTo(map), // what the active waypoint's camera saw
+      imageMission:  L.layerGroup().addTo(map), // image mission: route, footprints, camera positions
+      imageArrows:   L.layerGroup().addTo(map), // image mission camera directions
+      imageCone:     L.layerGroup().addTo(map), // what the selected image's camera saw
     };
     
     // Add draw layer
@@ -178,8 +190,8 @@ export default function MapContainer({
     const lg  = layersRef.current;
     if (!map || !lg) return;
 
-    // Clear all layers (the view cone has its own effect below)
-    Object.entries(lg).forEach(([name, l]) => { if (name !== 'viewCone') l.clearLayers(); });
+    // Clear the telemetry layers (view cone and image mission have their own effects)
+    ['path', 'footprints', 'heatmap', 'markers', 'viewDirection'].forEach((name) => lg[name].clearLayers());
 
     const fps = fpData?.footprints;
     if (!fps || fps.length === 0) return;
@@ -264,7 +276,67 @@ export default function MapContainer({
     const showView = layers.viewDirection !== false;
     toggle('viewDirection', showView);
     toggle('viewCone',      showView);
+    const showImages = layers.imageMission !== false;
+    toggle('imageMission', showImages);
+    toggle('imageArrows',  showImages && showView);
+    toggle('imageCone',    showImages && showView);
   }, [layers]);
+
+  // ── Image mission overlay ───────────────────────────────────────
+  useEffect(() => {
+    const map = mapRef.current;
+    const lg  = layersRef.current;
+    if (!map || !lg) return;
+    lg.imageMission.clearLayers();
+    lg.imageArrows.clearLayers();
+
+    const fps = imageFpData?.footprints;
+    if (!fps || fps.length === 0) return;
+
+    const route = L.polyline(fps.map(f => [f.nadir.lat, f.nadir.lon]), {
+      color: IMAGE_COLOR, weight: 2, opacity: 0.8, dashArray: '2 6',
+    });
+    lg.imageMission.addLayer(route);
+
+    fps.forEach((fp, i) => {
+      const poly = L.polygon((fp.view_corners ?? fp.corners).map(c => [c.lat, c.lon]), {
+        color: IMAGE_COLOR, weight: 1, fillColor: IMAGE_COLOR, fillOpacity: 0.06, opacity: 0.5,
+      });
+      poly.bindPopup(makeImagePopup(fp, i + 1, t));
+      lg.imageMission.addLayer(poly);
+
+      const marker = L.circleMarker([fp.nadir.lat, fp.nadir.lon], {
+        radius: 5, color: IMAGE_COLOR, fillColor: IMAGE_COLOR, fillOpacity: 0.9, weight: 2,
+      });
+      marker.bindPopup(makeImagePopup(fp, i + 1, t));
+      marker.on('click', () => onImageClick?.(i));
+      lg.imageMission.addLayer(marker);
+    });
+
+    const arrowStep = Math.ceil(fps.length / MAX_VIEW_ARROWS);
+    fps.forEach((fp, i) => {
+      if (i % arrowStep !== 0 && i !== fps.length - 1) return;
+      const arrow = makeViewArrow(fp);
+      if (arrow) lg.imageArrows.addLayer(arrow);
+    });
+
+    // Fit once per newly loaded mission, not on every language switch.
+    if (fittedImageDataRef.current !== imageFpData) {
+      fittedImageDataRef.current = imageFpData;
+      try { map.fitBounds(route.getBounds(), { padding: [30, 30] }); } catch (_) {}
+    }
+  }, [imageFpData, t, onImageClick]);
+
+  // ── View cone for the selected image ────────────────────────────
+  useEffect(() => {
+    const lg = layersRef.current;
+    if (!lg) return;
+    lg.imageCone.clearLayers();
+
+    const fp = imageFpData?.footprints?.[activeImage];
+    if (!fp) return;
+    for (const shape of makeViewCone(fp, t)) lg.imageCone.addLayer(shape);
+  }, [activeImage, imageFpData, t]);
 
   // ── View cone for the active waypoint ───────────────────────────
   useEffect(() => {
@@ -580,6 +652,18 @@ function viewDetails(fp, t) {
   const tilt = isNum(fp.camera_pitch) ? ` · ${t('pTilt')} ${Math.round(fp.camera_pitch)}°` : '';
   const source = fp.angles_source === 'gimbal' ? t('camGimbal') : t('camDerived');
   return `${Math.round(fp.camera_yaw)}° ${compassName(fp.camera_yaw, t)}${tilt} (${source})`;
+}
+
+function makeImagePopup(fp, idx, t) {
+  return `
+    <div class="popup-title">📷 ${t('pImage')} #${idx}</div>
+    ${fp.filename ? `<b>${t('pFile')}</b> ${escapeHtml(fp.filename)}<br>` : ''}
+    ${fp.timestamp ? `<b>${t('pTime')}</b> ${escapeHtml(fp.timestamp)}<br>` : ''}
+    <b>${t('pAlt')}</b>  ${escapeHtml(fp.altitude_m)} m<br>
+    <b>${t('pFoot')}</b> ${escapeHtml(fp.width_m)} m × ${escapeHtml(fp.height_m)} m<br>
+    ${isNum(fp.camera_yaw) ? `<b>${t('pCam')}</b> ${escapeHtml(viewDetails(fp, t))}<br>` : ''}
+    ${fp.view_truncated ? `<i>${escapeHtml(t('pCamTrunc'))}</i>` : ''}
+  `;
 }
 
 function makePopup(fp, idx, t) {

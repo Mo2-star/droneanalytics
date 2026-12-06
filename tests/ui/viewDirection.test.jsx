@@ -35,7 +35,7 @@ vi.mock('leaflet', () => {
 import MapContainer from '../../dashboard/src/components/MapContainer.jsx';
 
 // Layer groups in creation order inside MapContainer.
-const G = { footprints: 1, viewDirection: 4, viewCone: 5 };
+const G = { footprints: 1, viewDirection: 4, viewCone: 5, imageMission: 6, imageArrows: 7, imageCone: 8 };
 const LAYERS = { path: true, footprints: true, heatmap: true, markers: true, viewDirection: true };
 
 const nadirCorners = [
@@ -129,4 +129,61 @@ test('footprints without camera fields (older backend) still render', () => {
   expect(group('viewDirection').layers).toHaveLength(0);
   expect(group('viewCone').layers).toHaveLength(0);
   expect(group('footprints').layers).toHaveLength(1);
+});
+
+// ── Image missions ───────────────────────────────────────────────
+const imgMeasured = { ...fpMeasured, filename: 'DJI_0001.JPG', timestamp: '2024:05:01 10:00:00' };
+const imgNadir = { ...fpDerived, filename: 'DJI_0002.JPG' };
+const imageFpData = { mission_id: 'IMG', footprints: [imgMeasured, imgNadir] };
+
+test('image mission draws its footprints, camera positions and arrows', () => {
+  act(() => root.render(<MapContainer {...props({ fpData: null, imageFpData })} />));
+  const kinds = group('imageMission').layers.map((s) => s.kind);
+  // route, then polygon + camera marker per image
+  expect(kinds).toEqual(['polyline', 'polygon', 'circleMarker', 'polygon', 'circleMarker']);
+  expect(group('imageMission').layers[1].args[0]).toEqual(tiltedCorners.map((c) => [c.lat, c.lon]));
+  expect(group('imageArrows').layers).toHaveLength(2);
+  expect(state.maps[0].fitBounds).toHaveBeenCalledTimes(1);
+});
+
+test('image popup shows the file name and camera direction', () => {
+  act(() => root.render(<MapContainer {...props({ fpData: null, imageFpData })} />));
+  const popup = group('imageMission').layers[1].bindPopup.mock.calls[0][0];
+  expect(popup).toContain('DJI_0001.JPG');
+  expect(popup).toContain('<b>pCam</b> 90° E · pTilt 45° (camGimbal)');
+  expect(popup).not.toContain('pBat'); // no telemetry-only fields
+});
+
+test('clicking an image selects it and draws its view cone', () => {
+  const onImageClick = vi.fn();
+  act(() => root.render(<MapContainer {...props({ fpData: null, imageFpData, onImageClick })} />));
+  const marker = group('imageMission').layers[2];
+  const [event, handler] = marker.on.mock.calls[0];
+  expect(event).toBe('click');
+  handler();
+  expect(onImageClick).toHaveBeenCalledWith(0);
+
+  expect(group('imageCone').layers).toHaveLength(0);
+  act(() => root.render(<MapContainer {...props({ fpData: null, imageFpData, onImageClick, activeImage: 0 })} />));
+  expect(group('imageCone').layers.map((s) => s.kind)).toEqual(['polygon', 'polygon', 'polyline', 'polyline', 'circleMarker']);
+});
+
+test('image overlay and telemetry mission are drawn side by side', () => {
+  act(() => root.render(<MapContainer {...props({ imageFpData })} />));
+  expect(group('viewDirection').layers).toHaveLength(2);
+  expect(group('imageArrows').layers).toHaveLength(2);
+  // a telemetry re-render keeps the image overlay
+  act(() => root.render(<MapContainer {...props({ imageFpData, fpData: { footprints: [fpDerived] } })} />));
+  expect(group('imageMission').layers.length).toBeGreaterThan(0);
+});
+
+test('image layer toggle hides the overlay; camera toggle hides its arrows', () => {
+  act(() => root.render(<MapContainer {...props({ imageFpData, activeImage: 0 })} />));
+  const map = state.maps[0];
+  act(() => root.render(<MapContainer {...props({ imageFpData, activeImage: 0, layers: { ...LAYERS, viewDirection: false } })} />));
+  expect(map.removeLayer).toHaveBeenCalledWith(group('imageArrows'));
+  expect(map.removeLayer).toHaveBeenCalledWith(group('imageCone'));
+  expect(map.removeLayer).not.toHaveBeenCalledWith(group('imageMission'));
+  act(() => root.render(<MapContainer {...props({ imageFpData, layers: { ...LAYERS, imageMission: false } })} />));
+  expect(map.removeLayer).toHaveBeenCalledWith(group('imageMission'));
 });

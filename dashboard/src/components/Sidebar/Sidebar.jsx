@@ -381,6 +381,7 @@ export default function Sidebar({
     { key: 'heatmap', label: t('layerHeatmap'), id: 'toggleHM' },
     { key: 'markers', label: t('layerWP'), id: 'toggleWP' },
     { key: 'viewDirection', label: t('layerView'), id: 'toggleView' },
+    { key: 'imageMission', label: t('layerImages'), id: 'toggleImages' },
   ];
 
   const saveDisabledReason = !selectedDrone
@@ -700,8 +701,13 @@ export default function Sidebar({
               />
             </div>
             <div>
-              <label className="projection-label">
-                {lang === 'he' ? 'גובה AGL (מ׳)' : 'AGL (m)'}
+              <label
+                className="projection-label"
+                title={lang === 'he'
+                  ? 'משמש רק לתמונות שלא שומרות גובה. בתמונות DJI/Autel נקרא הגובה מעל נקודת ההמראה מכל תמונה.'
+                  : 'Used only for photos that do not record their height. DJI/Autel photos supply their own height above take-off.'}
+              >
+                {lang === 'he' ? 'גובה AGL (מ׳, אם חסר בתמונות)' : 'AGL (m, if not in photos)'}
               </label>
               <input
                 type="number"
