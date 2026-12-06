@@ -32,6 +32,11 @@ NEAR_NADIR_TOLERANCE_DEG = 5.0
 # camera aimed near the horizon doesn't draw a polygon reaching for kilometres.
 MAX_VIEW_RANGE_M = 500.0
 
+# Photos tilted further than this from straight down are left out of the
+# mosaic (they stay on the map): their far side is stretched and blurred, and
+# a flat-ground placement is only accurate close to the drone.
+MAX_MOSAIC_TILT_DEG = 20.0
+
 
 def parse_optional_angle(value) -> Optional[float]:
     """Parse a CSV/XMP angle value; return None when empty or not a finite number."""

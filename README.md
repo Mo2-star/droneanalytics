@@ -58,6 +58,8 @@ Launcher modes (`run.py`):
    Each photo's field of view comes from its own EXIF (`FocalLengthIn35mmFilm` and pixel size), its
    height from XMP `RelativeAltitude` (height above take-off) when present, and its time from GPS
    time or `DateTimeOriginal`. The AGL typed in the upload form is used only for photos without a height.
+   The mosaic places each photo where its camera actually looked (measured gimbal yaw and tilt) and
+   leaves out photos tilted more than 20° from straight down; they still appear on the map.
 4. **Projection:** click the preview (or enter X,Y) to convert pixels to GPS and back.
 
 ## Project layout

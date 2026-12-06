@@ -15,7 +15,7 @@ import math
 import re
 import time
 from backend.config import BASE_DIR, _DEFAULT_IMAGE_MISSION_DIRS
-from backend.services.camera_view import camera_view_fields
+from backend.services.camera_view import MAX_MOSAIC_TILT_DEG, camera_view_fields
 from backend.state import _image_missions
 
 
@@ -98,6 +98,58 @@ def _image_row_to_footprint(row: dict) -> Optional[dict]:
         return None
 
 
+def _placement_footprint(fp_dict: dict):
+    """
+    Where one photo lies on the ground, for stitching and mosaic bounds.
+
+    Uses the camera's real view (``view_corners``: measured gimbal yaw and
+    tilt, a trapezoid for tilted photos) so the stitcher's perspective warp
+    puts every photo where it actually looked. Photos without gimbal data
+    get the same straight-down rectangle as before.
+
+    Returns None for photos that cannot be placed on a flat ground plane:
+    aimed so close to the horizon that their view was clipped at the maximum
+    range, or not showing the ground at all.
+    """
+    from footprint_calculator import FootprintResult
+
+    if fp_dict.get("view_truncated"):
+        return None
+    source = fp_dict["view_corners"] if "view_corners" in fp_dict else fp_dict["corners"]
+    if not source or len(source) != 4:
+        return None
+    corners = [GPSCoordinate(lat=c["lat"], lon=c["lon"]) for c in source]
+    return FootprintResult(
+        top_left=corners[0], top_right=corners[1],
+        bottom_right=corners[2], bottom_left=corners[3],
+        nadir=GPSCoordinate(lat=fp_dict["nadir"]["lat"], lon=fp_dict["nadir"]["lon"]),
+        ground_width_m=fp_dict["width_m"],
+        ground_height_m=fp_dict["height_m"],
+    )
+
+
+def _mosaic_placements(rows: list[dict]) -> list[tuple[dict, object]]:
+    """
+    (row, ground placement) for every photo that goes into the mosaic.
+
+    Steeply tilted photos (more than MAX_MOSAIC_TILT_DEG from straight down)
+    are left out while at least two other photos remain, so a mission made
+    only of oblique photos still gets a mosaic.
+    """
+    placed = []
+    for row in rows:
+        fp_dict = _image_row_to_footprint(row)
+        placement = _placement_footprint(fp_dict) if fp_dict is not None else None
+        if placement is not None:
+            tilt = fp_dict.get("camera_pitch")
+            steep = isinstance(tilt, (int, float)) and abs(tilt) > MAX_MOSAIC_TILT_DEG
+            placed.append((row, placement, steep))
+    near_vertical = [(r, p) for r, p, steep in placed if not steep]
+    if len(near_vertical) >= 2:
+        return near_vertical
+    return [(r, p) for r, p, _ in placed]
+
+
 def _prepare_image_preview_inputs(
     rows: list[dict],
     scale: float,
@@ -136,11 +188,9 @@ def _prepare_image_preview_inputs(
         ),
     )
 
-    for _idx, row in enumerate(rows):
-        progress.report(0.4 * _idx / max(len(rows), 1), f"Loading images {_idx + 1}/{len(rows)}")
-        fp_dict = _image_row_to_footprint(row)
-        if fp_dict is None:
-            continue
+    placements = _mosaic_placements(rows)
+    for _idx, (row, placement) in enumerate(placements):
+        progress.report(0.4 * _idx / max(len(placements), 1), f"Loading images {_idx + 1}/{len(placements)}")
         try:
             img_pil = PILImage.open(row["path"]).convert("RGB")
             altitude_scale = (
@@ -156,14 +206,7 @@ def _prepare_image_preview_inputs(
         except Exception:
             continue
 
-        corners = [GPSCoordinate(lat=c["lat"], lon=c["lon"]) for c in fp_dict["corners"]]
-        footprints_for_stitch.append(FootprintResult(
-            top_left=corners[0], top_right=corners[1],
-            bottom_right=corners[2], bottom_left=corners[3],
-            nadir=GPSCoordinate(lat=fp_dict["nadir"]["lat"], lon=fp_dict["nadir"]["lon"]),
-            ground_width_m=fp_dict["width_m"],
-            ground_height_m=fp_dict["height_m"],
-        ))
+        footprints_for_stitch.append(placement)
 
     progress.report(0.4, "Images loaded")
     return images, footprints_for_stitch
@@ -215,18 +258,7 @@ def _image_mosaic_projection_data(mission_id: str, image_width_px: int) -> tuple
             detail="image_width_px must be a positive integer.",
         )
 
-    footprints: list[FootprintResult] = []
-    for row in rows:
-        fp_dict = _image_row_to_footprint(row)
-        if fp_dict is None:
-            continue
-        corners = [GPSCoordinate(lat=c["lat"], lon=c["lon"]) for c in fp_dict["corners"]]
-        footprints.append(FootprintResult(
-            top_left=corners[0], top_right=corners[1],
-            bottom_right=corners[2], bottom_left=corners[3],
-            nadir=GPSCoordinate(lat=fp_dict["nadir"]["lat"], lon=fp_dict["nadir"]["lon"]),
-            ground_width_m=fp_dict["width_m"], ground_height_m=fp_dict["height_m"],
-        ))
+    footprints: list[FootprintResult] = [placement for _row, placement in _mosaic_placements(rows)]
 
     if not footprints:
         raise HTTPException(
