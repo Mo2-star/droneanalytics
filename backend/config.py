@@ -38,6 +38,10 @@ BASE_DIR = get_base_path()
 DIST_DIR = BASE_DIR / "dist"
 
 
+# Record of every command sent to a live drone (see backend/routers/live.py)
+LIVE_LOG_DIR = BASE_DIR / "live_logs"
+
+
 DEFAULT_CSV = BASE_DIR / "Drone_Forensics_Dataset.csv"
 
 

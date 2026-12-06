@@ -222,6 +222,191 @@ describe('LivePanel', () => {
   });
 });
 
+describe('mission controls', () => {
+  let root, container, fetchMock, posts;
+  const mission = { waypoints: [{ lat: 32.086, lon: 34.782, alt: 40 }, { lat: 32.0865, lon: 34.7825, alt: 40 }] };
+  const drone = { id: 'x', cruise_speed_kmh: 36 };
+  const flying = (over = {}) => message({ state: { lat: 32.0, lon: 34.0, alt_agl_m: 0, armed: false, mode: 'STABILIZE', ...over } });
+
+  beforeEach(async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    liveStore._reset();
+    posts = [];
+    vi.stubGlobal('WebSocket', class { constructor() { this.close = vi.fn(); } });
+    fetchMock = vi.fn(async (path, options) => {
+      if (options?.method === 'POST') posts.push({ path, body: options.body ? JSON.parse(options.body) : null });
+      const reply = {
+        '/live/status': { connected: false },
+        '/live/connect': { mission_id: 'LIVE_1', address: 'tcp:127.0.0.1:5760' },
+        '/live/mission/upload': { token: 'tok-1', items: 6, waypoints: 2, altitude_m: 40, speed_m_s: 10, returns_home: true },
+        '/live/mission/start': {},
+        '/live/return-home': {},
+      }[path];
+      return new Response(JSON.stringify(reply ?? {}), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    container = document.createElement('div'); document.body.append(container);
+    root = createRoot(container);
+  });
+  afterEach(() => { act(() => root.unmount()); container.remove(); liveStore._reset(); vi.unstubAllGlobals(); });
+
+  const render = (props = {}) => act(async () => root.render(<LivePanel t={t} mission={mission} drone={drone} {...props} />));
+  const button = (label) => [...container.querySelectorAll('button')].find((b) => b.textContent.startsWith(label));
+  const click = (el) => act(async () => el.click());
+  async function goLive(over) {
+    await render();
+    const input = container.querySelector('#live-address');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'tcp:127.0.0.1:5760');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(container.querySelector('button[type=submit]'));
+    await act(async () => liveStore._receive(flying(over), 10_000));
+  }
+
+  test('mission controls appear only while connected to a drone', async () => {
+    await render();
+    expect(container.querySelector('.live-mission')).toBeNull();
+    expect(button(t('liveReturnHome'))).toBeUndefined();
+    await goLive();
+    expect(container.querySelector('.live-mission')).not.toBeNull();
+    expect(button(t('liveReturnHome'))).toBeDefined();
+  });
+
+  test('says so when there is no planned mission and will not send one', async () => {
+    await goLive();
+    await render({ mission: null });
+    expect(container.querySelector('.live-mission').textContent).toContain(t('liveNoMission'));
+    expect(button(t('liveSend')).disabled).toBe(true);
+  });
+
+  test('sending uploads the planned waypoints with the drone speed and does not start anything', async () => {
+    await goLive();
+    await click(button(t('liveSend')));
+    const upload = posts.find((p) => p.path === '/live/mission/upload');
+    expect(upload.body.waypoints).toEqual(mission.waypoints);
+    expect(upload.body.speed_m_s).toBe(10);                        // 36 km/h
+    expect(posts.some((p) => p.path === '/live/mission/start')).toBe(false);
+    expect(container.querySelector('.live-notice').textContent).toBe(t('liveSent'));
+    expect(button(t('liveStart'))).toBeDefined();
+  });
+
+  test('the drone does not start until the user confirms, and cancel starts nothing', async () => {
+    await goLive();
+    await click(button(t('liveSend')));
+    await click(button(t('liveStart')));
+    const dialog = container.querySelector('[role=alertdialog]');
+    expect(dialog.textContent).toContain('tcp:127.0.0.1:5760');
+    expect(dialog.textContent).toContain('2 ' + t('liveWaypoints'));
+    expect(dialog.textContent).toContain('40 m');
+    expect(posts.some((p) => p.path === '/live/mission/start')).toBe(false);
+
+    await click(button(t('liveCancel')));
+    expect(container.querySelector('[role=alertdialog]')).toBeNull();
+    expect(posts.some((p) => p.path === '/live/mission/start')).toBe(false);
+
+    await click(button(t('liveStart')));
+    await click(button(t('liveConfirmGo')));
+    const start = posts.find((p) => p.path === '/live/mission/start');
+    expect(start.body).toEqual({ token: 'tok-1', confirm: true });
+    expect(container.querySelector('.live-notice').textContent).toBe(t('liveStarted'));
+    expect(button(t('liveStart'))).toBeUndefined();                // cannot be started twice
+  });
+
+  test('editing the plan after sending withdraws the start button', async () => {
+    await goLive();
+    await click(button(t('liveSend')));
+    await render({ mission: { waypoints: [{ lat: 32.087, lon: 34.782, alt: 40 }, mission.waypoints[1]] } });
+    expect(button(t('liveStart'))).toBeUndefined();
+    expect(container.textContent).toContain(t('liveStale'));
+  });
+
+  test('sending is blocked while the drone is armed', async () => {
+    await goLive({ armed: true, mode: 'AUTO' });
+    expect(button(t('liveSend')).disabled).toBe(true);
+    expect(container.querySelector('.live-grid').textContent).toContain('AUTO · ' + t('liveArmed'));
+  });
+
+  test('return home is one click, needs no mission, and works while a start is pending', async () => {
+    await goLive();
+    await render({ mission: null });
+    await click(button(t('liveReturnHome')));
+    expect(posts.some((p) => p.path === '/live/return-home')).toBe(true);
+    expect(container.querySelector('.live-notice').textContent).toBe(t('liveReturning'));
+
+    await act(async () => liveStore._receive(flying({ armed: true }), 11_000));
+    await act(async () => { liveStore._setCommandBusy?.(true); });
+    expect(button(t('liveReturnHome')).disabled).toBe(false);
+  });
+
+  test('a refusal from the drone is shown to the user', async () => {
+    await goLive();
+    fetchMock.mockImplementation(async (path, options) => {
+      if (path === '/live/mission/upload') return new Response(JSON.stringify({ detail: 'The drone is armed.' }), { status: 409 });
+      return new Response('{}', { status: 200 });
+    });
+    await click(button(t('liveSend')));
+    expect(container.querySelector('.live-error').textContent).toBe('The drone is armed.');
+    expect(button(t('liveStart'))).toBeUndefined();
+  });
+
+  test('shows where the drone is in the mission, and says when it is over', async () => {
+    await goLive();
+    await click(button(t('liveSend')));
+    await click(button(t('liveStart')));
+    await click(button(t('liveConfirmGo')));
+    expect(container.querySelector('.live-notice').textContent).toBe(t('liveStarted'));   // until the drone reports
+
+    const progress = (p) => act(async () => liveStore._receive({ ...flying({ armed: true, mode: 'AUTO' }), progress: p }, 12_000));
+    await progress({ phase: 'takeoff', waypoint: 0, waypoints: 12 });
+    expect(container.querySelector('.live-progress-box').textContent).toContain(t('liveTakeoff'));
+    expect(container.querySelector('.live-notice')).toBeNull();                          // replaced by the progress
+
+    await progress({ phase: 'survey', waypoint: 5, waypoints: 12 });
+    expect(container.querySelector('.live-progress-box').textContent).toContain('5 / 12');
+    const bar = container.querySelector('progress');
+    expect([bar.value, bar.max]).toEqual([5, 12]);
+
+    await progress({ phase: 'returning', waypoint: 12, waypoints: 12 });
+    expect(container.querySelector('.live-progress-box').textContent).toContain(t('liveReturningHome'));
+
+    await progress({ phase: 'interrupted', waypoint: 0, waypoints: 12, mode: 'RTL' });
+    expect(container.querySelector('.live-progress-box').textContent).toContain('RTL');
+    expect(container.querySelector('.live-warn')).not.toBeNull();
+
+    await progress({ phase: 'complete', waypoint: 12, waypoints: 12 });
+    const box = container.querySelector('.live-progress-box');
+    expect(box.textContent).toContain(t('liveComplete'));
+    expect(box.classList.contains('live-done')).toBe(true);
+
+    await progress({ phase: 'ended', waypoint: 0, waypoints: 12 });
+    expect(container.querySelector('.live-progress-box').textContent).toContain(t('liveEnded'));
+    expect(container.querySelector('progress')).toBeNull();
+  });
+
+  test('no progress box when the backend reports none', async () => {
+    await goLive();
+    expect(container.querySelector('.live-progress-box')).toBeNull();
+  });
+
+  test('picks up the progress of a mission that was already running after a page reload', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+      connected: true, address: 'tcp:127.0.0.1:5760', mission_id: 'LIVE_9', rows: 40,
+      progress: { phase: 'survey', waypoint: 3, waypoints: 8 },
+    })));
+    await render();
+    expect(liveStore.getState().progress.waypoint).toBe(3);
+  });
+
+  test('disconnecting forgets the uploaded mission', async () => {
+    await goLive();
+    await click(button(t('liveSend')));
+    expect(liveStore.getState().uploaded).not.toBeNull();
+    await click(container.querySelector('button[type=submit]'));
+    expect(liveStore.getState().uploaded).toBeNull();
+  });
+});
+
 describe('live layer on the map', () => {
   let root, container;
   const props = { fpData: null, hmData: null, layers: { path: true }, lang: 'en', t: (k) => k, mapStyle: 'dark', activeWaypoint: -1, onWaypointClick: () => {}, onPolygonDrawn: () => {} };

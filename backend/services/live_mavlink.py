@@ -11,7 +11,9 @@ the rest of the application still starts if it is not installed.
 """
 from __future__ import annotations
 
+import contextlib
 import math
+import queue
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -30,6 +32,24 @@ MIN_ROW_ALTITUDE_M = 2.0       # below this the drone is on the ground; its foot
 # MAVLink "value not available" markers
 _INVALID_INT32 = 0x7FFFFFFF
 _INVALID_HDG = 65535
+
+# HEARTBEAT fields
+MAV_AUTOPILOT_ARDUPILOTMEGA = 3
+MAV_AUTOPILOT_INVALID = 8
+MAV_TYPE_GCS = 6
+_MAV_MODE_FLAG_SAFETY_ARMED = 128
+# Vehicle types that ArduPilot reports as multicopters.
+COPTER_TYPES = {2, 3, 4, 13, 14, 15}
+# ArduCopter flight modes, by custom_mode number.
+COPTER_MODES = {
+    0: "STABILIZE", 1: "ACRO", 2: "ALT_HOLD", 3: "AUTO", 4: "GUIDED", 5: "LOITER", 6: "RTL",
+    7: "CIRCLE", 9: "LAND", 11: "DRIFT", 13: "SPORT", 14: "FLIP", 15: "AUTOTUNE", 16: "POSHOLD",
+    17: "BRAKE", 18: "THROW", 19: "AVOID_ADSB", 20: "GUIDED_NOGPS", 21: "SMART_RTL",
+}
+
+
+class NotConnectedError(RuntimeError):
+    """Raised when a command is sent while there is no live link to the drone."""
 
 
 def validate_address(address: str) -> str:
@@ -67,16 +87,39 @@ class LiveState:
     yaw_deg: Optional[float] = None
     groundspeed_m_s: Optional[float] = None
     battery_pct: Optional[float] = None
+    mission_seq: Optional[int] = None       # mission item the autopilot is on
+    mission_state: Optional[int] = None     # 3 active, 4 paused, 5 complete (MAV_MISSION_STATE)
+    armed: Optional[bool] = None
+    mode: Optional[str] = None              # flight mode name; only known for ArduPilot copters
+    autopilot: Optional[int] = None         # MAV_AUTOPILOT
+    vehicle_type: Optional[int] = None      # MAV_TYPE
     updated_at: Optional[float] = None      # unix time of the last message
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
-def apply_message(state: LiveState, msg) -> bool:
-    """Update ``state`` from one pymavlink message. Return True if it changed."""
+def apply_message(state: LiveState, msg, system_id: Optional[int] = None) -> bool:
+    """Update ``state`` from one pymavlink message. Return True if it changed.
+
+    ``system_id`` is the drone's MAVLink system id; heartbeats from other
+    systems (a ground station on the same link) are ignored.
+    """
     kind = msg.get_type()
-    if kind == "GLOBAL_POSITION_INT":
+    if kind == "HEARTBEAT":
+        source = msg.get_srcSystem() if hasattr(msg, "get_srcSystem") else system_id
+        if (msg.type == MAV_TYPE_GCS or msg.autopilot == MAV_AUTOPILOT_INVALID
+                or (system_id is not None and source != system_id)):
+            return False
+        state.armed = bool(msg.base_mode & _MAV_MODE_FLAG_SAFETY_ARMED)
+        state.autopilot = msg.autopilot
+        state.vehicle_type = msg.type
+        is_copter = msg.autopilot == MAV_AUTOPILOT_ARDUPILOTMEGA and msg.type in COPTER_TYPES
+        state.mode = COPTER_MODES.get(msg.custom_mode, f"MODE_{msg.custom_mode}") if is_copter else None
+    elif kind == "MISSION_CURRENT":
+        state.mission_seq = msg.seq
+        state.mission_state = getattr(msg, "mission_state", None)
+    elif kind == "GLOBAL_POSITION_INT":
         if msg.lat != _INVALID_INT32 and msg.lon != _INVALID_INT32 and not (msg.lat == 0 and msg.lon == 0):
             state.lat = msg.lat / 1e7
             state.lon = msg.lon / 1e7
@@ -142,6 +185,9 @@ class LiveTelemetry:
         self._state = LiveState()
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
+        self._link = None                       # live pymavlink connection, or None
+        self._send_lock = threading.Lock()      # one sender at a time
+        self._listeners: list[tuple[frozenset, queue.Queue]] = []
 
     # -- public API ---------------------------------------------------------
 
@@ -168,6 +214,33 @@ class LiveTelemetry:
     def snapshot(self) -> LiveState:
         with self._lock:
             return LiveState(**asdict(self._state))
+
+    def send(self, action: Callable):
+        """Run ``action(link)`` while holding the send lock; return its result.
+
+        ``link`` is the pymavlink connection. Raises ``NotConnectedError`` when
+        there is no live link.
+        """
+        with self._send_lock:
+            link = self._link
+            if link is None or not self.snapshot().connected:
+                raise NotConnectedError("Not connected to a drone.")
+            return action(link)
+
+    @contextlib.contextmanager
+    def listen(self, message_types):
+        """Yield a queue that receives every incoming message of the given types.
+
+        Open it *before* sending the request, so a fast reply is not missed.
+        """
+        entry = (frozenset(message_types), queue.Queue())
+        with self._lock:
+            self._listeners.append(entry)
+        try:
+            yield entry[1]
+        finally:
+            with self._lock:
+                self._listeners.remove(entry)
 
     # -- background thread --------------------------------------------------
 
@@ -197,10 +270,12 @@ class LiveTelemetry:
                     self._state.connected = True
                     self._state.error = None
                     self._state.system_id = link.target_system
+                self._link = link
                 self._read_loop(link, stop)
             except Exception as exc:  # network errors, timeouts, bad data
                 self._set_error(f"{type(exc).__name__}: {exc}")
             finally:
+                self._link = None
                 if link is not None:
                     try:
                         link.close()
@@ -217,9 +292,13 @@ class LiveTelemetry:
                     raise TimeoutError("Telemetry stopped arriving.")
                 continue
             last_rx = time.monotonic()
+            kind = msg.get_type()
             with self._lock:
-                changed = apply_message(self._state, msg)
+                changed = apply_message(self._state, msg, getattr(link, "target_system", None))
                 snapshot = LiveState(**asdict(self._state)) if changed and self._on_state else None
+                listeners = [q for types, q in self._listeners if kind in types]
+            for q in listeners:
+                q.put(msg)
             if snapshot is not None:
                 try:
                     self._on_state(snapshot)

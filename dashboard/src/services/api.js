@@ -280,3 +280,26 @@ export function disconnectLive() {
 export function fetchLiveStatus() {
   return liveRequest('/live/status', undefined, 'Failed to read live status');
 }
+
+export function uploadLiveMission(waypoints, speedMs) {
+  return liveRequest('/live/mission/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      waypoints: waypoints.map((wp) => ({ lat: wp.lat, lon: wp.lon, alt: wp.alt })),
+      speed_m_s: speedMs ?? null,
+    }),
+  }, 'Failed to send the mission to the drone');
+}
+
+export function startLiveMission(token) {
+  return liveRequest('/live/mission/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, confirm: true }),
+  }, 'Failed to start the mission');
+}
+
+export function returnHomeLive() {
+  return liveRequest('/live/return-home', { method: 'POST' }, 'Failed to send the return-home command');
+}

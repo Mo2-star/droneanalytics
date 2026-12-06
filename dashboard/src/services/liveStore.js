@@ -6,7 +6,9 @@
  * to this store instead: the live panel with useSyncExternalStore, and the map
  * imperatively, so the map moves without any React render.
  */
-import { connectLive, disconnectLive, fetchLiveStatus } from './api';
+import {
+  connectLive, disconnectLive, fetchLiveStatus, returnHomeLive, startLiveMission, uploadLiveMission,
+} from './api';
 
 export const MAX_TRAIL = 5000;          // path points kept
 export const MAX_COVERED = 1500;        // footprint polygons kept
@@ -31,7 +33,26 @@ function initialState() {
     epoch: 0,               // bumped when trail/covered are reset
     follow: true,
     busy: false,
+    uploaded: null,         // mission last sent to the drone: {token, waypoints, altitude_m, speed_m_s, signature}
+    commandBusy: false,     // a mission upload or start is in progress
+    notice: null,           // 'uploaded' | 'started' | 'returning', shown after a command succeeded
+    commandError: '',       // why the last command was refused
+    progress: null,         // {phase, waypoint, waypoints} for the mission started from here
   };
+}
+
+export const MAX_DRONE_SPEED_M_S = 30;
+
+/** A string that changes whenever the planned route changes. */
+export function missionSignature(mission) {
+  return (mission?.waypoints ?? []).map((wp) => `${wp.lat.toFixed(6)},${wp.lon.toFixed(6)},${wp.alt}`).join(';');
+}
+
+/** The drone's cruise speed in m/s from a catalog entry, or null to use the autopilot's own. */
+export function cruiseSpeedMs(drone) {
+  const kmh = Number(drone?.cruise_speed_kmh);
+  if (!Number.isFinite(kmh) || kmh <= 0) return null;
+  return Math.min(MAX_DRONE_SPEED_M_S, Math.round((kmh / 3.6) * 10) / 10);
 }
 
 /** Fold one WebSocket message into the state. Pure, so it can be tested. */
@@ -63,6 +84,7 @@ export function applyStreamMessage(prev, message, now = Date.now()) {
     backendError: message.error ?? '',
     data,
     footprint: message.footprint ?? null,
+    progress: message.progress ?? null,
     trail,
     covered,
     coveredTotal,
@@ -140,7 +162,7 @@ export const liveStore = {
       setState({
         ...resetTrack(), busy: false, phase: 'connecting', problem: null, backendError: '',
         address: result.address, missionId: result.mission_id, rows: 0, data: null, footprint: null,
-        follow: true,
+        follow: true, uploaded: null, notice: null, commandError: '', progress: null,
       });
       stopStream();
       startStream();
@@ -158,7 +180,7 @@ export const liveStore = {
       setState({ requestError: error.message });
     }
     // The trail stays on the map so the flown path can still be inspected.
-    setState({ busy: false, phase: 'idle', problem: null, backendError: '', footprint: null });
+    setState({ busy: false, phase: 'idle', problem: null, backendError: '', footprint: null, uploaded: null, notice: null, commandError: '', progress: null });
   },
 
   /** On page load: pick up a connection the backend already has. */
@@ -166,11 +188,58 @@ export const liveStore = {
     try {
       const status = await fetchLiveStatus();
       if (status?.connected && !wanted) {
-        setState({ phase: 'live', address: status.address ?? '', missionId: status.mission_id, rows: status.rows });
+        setState({
+          phase: 'live', address: status.address ?? '', missionId: status.mission_id, rows: status.rows,
+          progress: status.progress ?? null,
+        });
         startStream();
       }
     } catch {
       // The backend may not be ready yet, or live telemetry may be unavailable.
+    }
+  },
+
+  /** Put the planned survey on the drone. Does not arm or move it. */
+  async uploadMission(mission, drone) {
+    const waypoints = mission?.waypoints ?? [];
+    if (!waypoints.length) return;
+    setState({ commandBusy: true, commandError: '', notice: null });
+    try {
+      const speed = cruiseSpeedMs(drone);
+      const result = await uploadLiveMission(waypoints, speed);
+      setState({
+        commandBusy: false, notice: 'uploaded',
+        uploaded: {
+          token: result.token, waypoints: result.waypoints, altitude_m: result.altitude_m,
+          speed_m_s: result.speed_m_s, signature: missionSignature(mission),
+        },
+      });
+    } catch (error) {
+      setState({ commandBusy: false, commandError: error.message, uploaded: null });
+    }
+  },
+
+  /** Arm, take off and fly the uploaded survey. The panel asks the user to confirm first. */
+  async startMission() {
+    const uploaded = state.uploaded;
+    if (!uploaded) return;
+    setState({ commandBusy: true, commandError: '', notice: null });
+    try {
+      await startLiveMission(uploaded.token);
+      setState({ commandBusy: false, notice: 'started', uploaded: null });
+    } catch (error) {
+      setState({ commandBusy: false, commandError: error.message });
+    }
+  },
+
+  /** Stop and return to launch. Never blocked by other commands. */
+  async returnHome() {
+    setState({ commandError: '', notice: null });
+    try {
+      await returnHomeLive();
+      setState({ notice: 'returning' });
+    } catch (error) {
+      setState({ commandError: error.message });
     }
   },
 
@@ -185,6 +254,11 @@ export const liveStore = {
   /** Test helper: act as if the WebSocket delivered this message. */
   _receive(message, now) {
     setState((prev) => applyStreamMessage(prev, message, now));
+  },
+
+  /** Test helper. */
+  _setCommandBusy(commandBusy) {
+    setState({ commandBusy });
   },
 
   /** Test helper. */

@@ -75,6 +75,16 @@ class TestApplyMessage(unittest.TestCase):
         apply_message(s, msg("SYS_STATUS", battery_remaining=-1))
         self.assertIsNone(s.battery_pct)
 
+    def test_mission_progress_message(self):
+        s = LiveState()
+        apply_message(s, msg("MISSION_CURRENT", seq=7, total=15, mission_state=3))
+        self.assertEqual((s.mission_seq, s.mission_state), (7, 3))
+
+    def test_older_autopilot_without_mission_state(self):
+        s = LiveState()
+        apply_message(s, msg("MISSION_CURRENT", seq=2))
+        self.assertEqual((s.mission_seq, s.mission_state), (2, None))
+
     def test_unrelated_message_changes_nothing(self):
         s = LiveState()
         self.assertFalse(apply_message(s, msg("RAW_IMU")))

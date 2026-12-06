@@ -401,7 +401,7 @@ export default function Sidebar({
 
   return (
     <div className="panel" dir={lang === "he" ? "rtl" : "ltr"}>
-      <LivePanel t={t} />
+      <LivePanel t={t} mission={draftMission} drone={selectedDrone} />
       <TelemetryFiles missions={telemetryMissions} selected={selectedMission} lang={lang} onSelect={onTelemetrySelect} onUpload={onTelemetryUpload} onDelete={onTelemetryDelete} status={telemetryStatus} />
       <div className="panel-section">
         <TaskSectionHeader lang={lang} taskKey="footprint" />

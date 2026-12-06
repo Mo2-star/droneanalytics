@@ -939,3 +939,32 @@ html[dir="rtl"] .leaflet-popup-content { direction: rtl; text-align: right; }
 .live-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; font-size: 12px; }
 .live-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 .live-drone { background: none; border: 0; }
+
+/* ── Live drone: mission controls ───────────────────────────────────────── */
+.live-grid-wide { grid-column: span 2; }
+.live-mission { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.live-mission h4 { margin: 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.live-mission p { margin: 0; }
+.live-notice { font-size: 12px; color: var(--green); }
+.live-start { background: #f59e0b; }
+.live-confirm {
+  border: 1px solid #f59e0b; border-radius: 8px; padding: 10px; background: var(--card); font-size: 12px;
+}
+.live-confirm ul { margin: 6px 0; padding-inline-start: 18px; }
+.live-confirm p { margin: 6px 0; }
+.live-confirm-buttons { display: flex; gap: 8px; }
+.live-confirm-buttons button, .live-danger {
+  border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; cursor: pointer; font: inherit; font-size: 12px;
+  background: var(--surface); color: var(--text);
+}
+.live-danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; }
+.live-home { width: 100%; padding: 9px; }
+
+/* ── Live drone: mission progress ───────────────────────────────────────── */
+.live-progress-box {
+  display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+  background: var(--card); border: 1px solid var(--border);
+}
+.live-progress-box.live-done { border-color: var(--green); color: var(--green); }
+.live-progress-box.live-warn { border-color: #f59e0b; color: #f59e0b; }
+.live-progress { width: 100%; height: 8px; accent-color: var(--green); }
