@@ -283,10 +283,10 @@ export default function App() {
     await refreshImageMissions();
     const mid = missionData.mission_id;
     setSelectedImageMission(mid);
+    // Bumping the revision re-runs the image-mission effect, which renders the
+    // preview, even when the same mission ID was uploaded again. Requesting the
+    // preview here as well would start a second render that cancels the first.
     setImageRevision((revision) => revision + 1);
-    // Force the preview URL to rebuild even if the mission_id is unchanged
-    // (the useEffect on selectedImageMission won't fire when the value is the same)
-    requestImagePreview(mid, imagePreviewScale, imagePreviewMode);
     return missionData;
   }
 
