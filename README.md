@@ -62,6 +62,11 @@ Launcher modes (`run.py`):
    leaves out photos tilted more than 20° from straight down; they still appear on the map.
    The dashboard does not request the feature-based alignment refinement: over forest it matches
    tree canopies, which shifts the ground (roads) further out of line than GPS placement alone.
+   Photos without gimbal angles (most photos of the mission have no `GimbalYawDegree`, e.g. a fixed
+   camera) are instead placed by their content (`image_alignment.py`): the camera's real rotation and
+   tilt are unknown there and can be tens of degrees off the GPS track. Overlapping photos are matched
+   and all placements are solved together, kept near their GPS positions. The result is used only when
+   its seams are clearly better than GPS placement.
 4. **Projection:** click the preview (or enter X,Y) to convert pixels to GPS and back.
 
 ## Project layout

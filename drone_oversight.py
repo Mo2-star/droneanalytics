@@ -181,6 +181,7 @@ class ImageStitcher:
         refine: bool = False,
         # ── Advanced pipeline flags ───────────────────────────────────────────
         use_alignment_refinement: bool = False,
+        use_content_alignment: bool = False,
         use_sba: bool = False,
         use_semantic_seamline: bool = False,
         composite_mode: str = "smart_blend",
@@ -208,6 +209,9 @@ class ImageStitcher:
         # refine and use_alignment_refinement are equivalent entry-points
         self.refine = refine or use_alignment_refinement
         self.use_alignment_refinement = use_alignment_refinement or refine
+        # Place photos by matching their content (image_alignment), for photos
+        # without measured camera attitude. Replaces the ORB refinement.
+        self.use_content_alignment = use_content_alignment
         self.use_sba = use_sba
         self.use_semantic_seamline = use_semantic_seamline
         self.composite_mode = composite_mode
@@ -838,13 +842,18 @@ class ImageStitcher:
         # 5a. Alignment refinement (ORB) — optional
         # ------------------------------------------------------------------
         align_metrics: dict = {}
-        if self.use_alignment_refinement and len(images) > 1:
+        content_metrics: dict = {}
+        if self.use_content_alignment and len(images) > 1:
+            from image_alignment import align_by_content
+            h_norms, content_metrics = align_by_content(images, h_gps, (lon_span_m, lat_span_m))
+        elif self.use_alignment_refinement and len(images) > 1:
             from alignment_refiner import refine_placements
             h_norms, align_metrics = refine_placements(images, h_gps)
         else:
             h_norms = h_gps
 
         diagnostics["alignment"] = align_metrics
+        diagnostics["content_alignment"] = content_metrics
         diagnostics["alignment_applied"] = bool(
             self.use_alignment_refinement and align_metrics.get("accepted_pairs", 0) > 0
         )
