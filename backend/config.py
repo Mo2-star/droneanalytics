@@ -15,6 +15,9 @@ PREVIEW_CACHE_MAX_BYTES = 256 * 1024 * 1024     # mosaic PNG cache
 PREVIEW_CACHE_MAX_ENTRIES = 32
 MAX_HEATMAP_CELLS = 250_000
 MAX_PLAN_WAYPOINTS = 50_000                     # mission planner output size
+LIVE_MAX_ROWS = 5_000                           # rows kept per live mission (oldest dropped)
+LIVE_SAMPLE_INTERVAL_S = 1.0                    # one stored telemetry row per this many seconds
+LIVE_MAX_MISSIONS = 3                           # live missions kept in memory (oldest dropped)
 from pathlib import Path
 import sys
 

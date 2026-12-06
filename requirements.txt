@@ -8,3 +8,5 @@ scipy
 pyproj
 httpx
 pytest
+pymavlink
+websockets

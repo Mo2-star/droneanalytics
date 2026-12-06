@@ -6,7 +6,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import DIST_DIR
-from backend.routers import drones, image_missions, jobs, missions, planner, task4
+from backend.routers import drones, image_missions, jobs, live, missions, planner, task4
 from backend.services.images import _autoload_image_missions
 from backend.services.telemetry import _load_default
 
@@ -15,7 +15,7 @@ app = FastAPI(title="Drone Oversight Dashboard", version="1.0")
 if (DIST_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
 
-for _module in (missions, planner, drones, image_missions, task4, jobs):
+for _module in (missions, planner, drones, image_missions, task4, jobs, live):
     app.include_router(_module.router)
 
 _load_default()

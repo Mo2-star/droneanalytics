@@ -36,7 +36,7 @@ def _utf8_output() -> None:
 
 def check_python_deps() -> None:
     missing = []
-    for pkg in ("fastapi", "uvicorn", "numpy", "python_multipart", "PIL", "cv2", "scipy", "pyproj"):
+    for pkg in ("fastapi", "uvicorn", "numpy", "python_multipart", "PIL", "cv2", "scipy", "pyproj", "pymavlink", "websockets"):
         try:
             __import__(pkg)
         except ImportError:
