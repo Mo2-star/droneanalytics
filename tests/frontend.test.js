@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { escapeHtml } from '../dashboard/src/utils/html.js';
-import { buildImageExportUrl, buildImagePreviewUrl } from '../dashboard/src/utils/imageMission.js';
+import { buildImageExportUrl, buildImagePreviewJob, buildImagePreviewUrl } from '../dashboard/src/utils/imageMission.js';
 
 test('CSV popup text cannot inject markup or event handlers', () => {
   assert.equal(escapeHtml('<img src=x onerror="alert(1)">'), '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
@@ -12,6 +12,17 @@ test('CSV popup text cannot inject markup or event handlers', () => {
 test('image routes preserve mission IDs containing URL delimiters', () => {
   assert.equal(buildImageExportUrl('Mission #1?', 0.12), '/image_mission/Mission%20%231%3F/mosaic/export?scale=0.12&normalize_altitude=true');
   assert.match(buildImagePreviewUrl('Mission #1?', 0.12, 'single'), /^\/image_mission\/Mission%20%231%3F\/mosaic\/preview\?/);
+});
+
+test('mosaic previews use GPS placement without the feature refinement', () => {
+  // The refinement fitted tree canopies and pushed roads out of line.
+  for (const mode of ['single', 'grouped']) {
+    assert.equal(buildImagePreviewJob('M', 0.12, mode).params.use_alignment_refinement, undefined);
+    assert.doesNotMatch(buildImagePreviewUrl('M', 0.12, mode), /use_alignment_refinement/);
+  }
+  assert.equal(buildImagePreviewJob('M', 0.12, 'single').kind, 'preview');
+  assert.equal(buildImagePreviewJob('M', 0.12, 'grouped').kind, 'preview_grouped');
+  assert.equal(buildImagePreviewJob('M', 0.12, 'single', true).params.force, true);
 });
 
 test('mission dropdown labels stay unique when uploads share a Mission_ID', async () => {

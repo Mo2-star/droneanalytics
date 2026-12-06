@@ -60,6 +60,8 @@ Launcher modes (`run.py`):
    time or `DateTimeOriginal`. The AGL typed in the upload form is used only for photos without a height.
    The mosaic places each photo where its camera actually looked (measured gimbal yaw and tilt) and
    leaves out photos tilted more than 20° from straight down; they still appear on the map.
+   The dashboard does not request the feature-based alignment refinement: over forest it matches
+   tree canopies, which shifts the ground (roads) further out of line than GPS placement alone.
 4. **Projection:** click the preview (or enter X,Y) to convert pixels to GPS and back.
 
 ## Project layout
