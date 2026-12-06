@@ -55,6 +55,9 @@ Launcher modes (`run.py`):
    The selected image mission is also drawn on the map in purple (layer *Image Mission*): one
    footprint and camera position per photo, with the camera direction read from DJI XMP
    (`GimbalYawDegree`, `GimbalPitchDegree`). Click a camera position to see what that photo covered.
+   Each photo's field of view comes from its own EXIF (`FocalLengthIn35mmFilm` and pixel size), its
+   height from XMP `RelativeAltitude` (height above take-off) when present, and its time from GPS
+   time or `DateTimeOriginal`. The AGL typed in the upload form is used only for photos without a height.
 4. **Projection:** click the preview (or enter X,Y) to convert pixels to GPS and back.
 
 ## Project layout

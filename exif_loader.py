@@ -36,6 +36,9 @@ RICOH_GR_II_FOV_V: float = 46.4
 RICOH_GR_II_W_PX: int = 4928
 RICOH_GR_II_H_PX: int = 3264
 
+# 35 mm film diagonal (36 x 24 mm), the reference for FocalLengthIn35mmFilm.
+FILM_35MM_DIAGONAL_MM: float = math.hypot(36.0, 24.0)
+
 # Default AGL for the SEKI SouthFork dataset.
 # Source: survey metadata XML ("approximate altitude of 110 meters above ground level").
 # This is a dataset-level approximation, not a per-frame measurement.
@@ -168,6 +171,79 @@ def _extract_dji_gimbal(xmp: Any) -> dict:
     return {"gimbal_pitch": first(_GIMBAL_PITCH_RE), "gimbal_yaw": first(_GIMBAL_YAW_RE)}
 
 
+# DJI (and Autel, which uses the same namespace) also records the height above
+# the take-off point.
+_RELATIVE_ALT_RE = re.compile(r'RelativeAltitude' + _ANGLE_NUM)
+
+_TAG_MODEL = 0x0110
+_TAG_DATETIME_ORIGINAL = 0x9003
+_TAG_FOCAL_35MM = 0xA405
+
+
+def _extract_relative_altitude(xmp: Any) -> float | None:
+    """Height above the take-off point from the XMP packet, or None if absent/non-positive."""
+    if isinstance(xmp, bytes):
+        xmp = xmp.decode("utf-8", errors="ignore")
+    if not isinstance(xmp, str):
+        return None
+    m = _RELATIVE_ALT_RE.search(xmp)
+    if not m:
+        return None
+    value = float(m.group(1))
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _camera_from_exif(exif_data: dict[int, Any], size_px: tuple[int, int]) -> dict:
+    """
+    Field of view and pixel size of the camera that took the image.
+
+    Order of preference:
+      1. Ricoh GR II (the SEKI dataset camera): documented constants.
+      2. FocalLengthIn35mmFilm: the diagonal FOV of a 35 mm-equivalent lens,
+         split into horizontal/vertical using the image's own aspect ratio.
+      3. Ricoh GR II constants as a last resort.
+    Width/height always come from the image itself when available.
+    """
+    try:
+        width_px, height_px = (int(v) for v in size_px)
+    except (TypeError, ValueError):
+        width_px = height_px = 0
+    if width_px <= 0 or height_px <= 0:
+        width_px, height_px = RICOH_GR_II_W_PX, RICOH_GR_II_H_PX
+    model = str(exif_data.get(_TAG_MODEL, "")).strip().upper()
+    fov_h, fov_v, source = RICOH_GR_II_FOV_H, RICOH_GR_II_FOV_V, "default"
+
+    if "GR II" in model:
+        source = "model"
+    else:
+        try:
+            f35 = float(exif_data.get(_TAG_FOCAL_35MM) or 0)
+        except (TypeError, ValueError):
+            f35 = 0.0
+        if math.isfinite(f35) and f35 > 0:
+            half_diag = math.atan(FILM_35MM_DIAGONAL_MM / (2.0 * f35))
+            diag_px = math.hypot(width_px, height_px)
+            fov_h = math.degrees(2.0 * math.atan(math.tan(half_diag) * width_px / diag_px))
+            fov_v = math.degrees(2.0 * math.atan(math.tan(half_diag) * height_px / diag_px))
+            source = "focal_35mm"
+
+    return {
+        "width_px": int(width_px),
+        "height_px": int(height_px),
+        "fov_h": round(fov_h, 2),
+        "fov_v": round(fov_v, 2),
+        "camera_source": source,
+    }
+
+
+def _capture_time(exif_data: dict[int, Any]) -> str:
+    """DateTimeOriginal ("YYYY:MM:DD HH:MM:SS", camera local time), or ""."""
+    value = exif_data.get(_TAG_DATETIME_ORIGINAL)
+    if isinstance(value, bytes):
+        value = value.decode("ascii", errors="ignore")
+    return value.strip().strip("\x00") if isinstance(value, str) else ""
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -185,16 +261,17 @@ def load_image_dir(
     Parameters
     ----------
     directory : Path    Directory containing geotagged JPG files.
-    agl_m     : float   Above-ground-level altitude applied to all images.
-                        This is a dataset-level approximation; EXIF stores
-                        WGS84 ellipsoid height, not AGL.
+    agl_m     : float   Above-ground-level altitude for images that do not
+                        record their own. DJI-style XMP RelativeAltitude
+                        (height above take-off) is used per image when present;
+                        plain EXIF only stores WGS84 ellipsoid height, not AGL.
 
     Returns
     -------
     list[dict]  One dict per valid image, containing:
-                  path, lat, lon, agl_m, alt_ellipsoid_m, timestamp,
-                  heading, gimbal_pitch, gimbal_yaw, width_px, height_px,
-                  fov_h, fov_v
+                  path, lat, lon, agl_m, agl_source, alt_ellipsoid_m,
+                  timestamp, heading, gimbal_pitch, gimbal_yaw, width_px,
+                  height_px, fov_h, fov_v, camera_source
 
     Raises
     ------
@@ -229,8 +306,17 @@ def load_image_dir(
             gps = _extract_gps(exif_data)
             if gps is None:
                 continue
-            gimbal = _extract_dji_gimbal(getattr(img, "info", {}).get("xmp"))
-            raw.append({**gps, **gimbal, "path": str(path)})
+            xmp = getattr(img, "info", {}).get("xmp")
+            gimbal = _extract_dji_gimbal(xmp)
+            camera = _camera_from_exif(exif_data, img.size)
+            # GPS time is UTC; fall back to the camera clock when it is missing.
+            if not gps["timestamp"]:
+                gps["timestamp"] = _capture_time(exif_data)
+            raw.append({
+                **gps, **gimbal, **camera,
+                "relative_alt_m": _extract_relative_altitude(xmp),
+                "path": str(path),
+            })
         except Exception:
             continue
 
@@ -250,16 +336,18 @@ def load_image_dir(
             "path":            r["path"],
             "lat":             lat,
             "lon":             lon,
-            "agl_m":           agl_m,
+            "agl_m":           r["relative_alt_m"] or agl_m,
+            "agl_source":      "xmp" if r["relative_alt_m"] else "supplied",
             "alt_ellipsoid_m": r["alt_ellipsoid_m"],
             "timestamp":       r["timestamp"],
             "heading":         prev_heading,
             "gimbal_pitch":    r["gimbal_pitch"],   # DJI convention, None if absent
             "gimbal_yaw":      r["gimbal_yaw"],     # degrees from North, None if absent
-            "width_px":        RICOH_GR_II_W_PX,
-            "height_px":       RICOH_GR_II_H_PX,
-            "fov_h":           RICOH_GR_II_FOV_H,
-            "fov_v":           RICOH_GR_II_FOV_V,
+            "width_px":        r["width_px"],
+            "height_px":       r["height_px"],
+            "fov_h":           r["fov_h"],
+            "fov_v":           r["fov_v"],
+            "camera_source":   r["camera_source"],
         })
         prev_lat, prev_lon = lat, lon
 
