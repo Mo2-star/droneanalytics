@@ -34,6 +34,19 @@ def get_base_path() -> Path:
 BASE_DIR = get_base_path()
 
 
+def get_data_path() -> Path:
+    """Folder for data the user creates; next to the .exe when packaged (BASE_DIR is temporary there)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+DATA_DIR = get_data_path()
+
+# Saved column mappings for third-party CSV flight logs (drone_formats/profiles.py)
+FORMAT_PROFILES_PATH = DATA_DIR / "format_profiles.json"
+
+
 # Serve static files (dist/)
 DIST_DIR = BASE_DIR / "dist"
 

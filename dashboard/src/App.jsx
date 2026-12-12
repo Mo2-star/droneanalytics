@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ColumnMappingDialog from './components/ColumnMappingDialog';
 import Header from './components/Header';
 import MapContainer from './components/MapContainer';
 import Sidebar from './components/Sidebar/Sidebar';
@@ -15,6 +16,7 @@ import {
   fetchTask4Reference,
   planMission,
   runRenderJob,
+  saveFormatProfile,
   recommendFlightParams as recommendFlightParamsRequest,
   projectGpsToPixel as projectGpsToPixelRequest,
   projectPixelToGps as projectPixelToGpsRequest,
@@ -61,6 +63,7 @@ export default function App() {
   const [task4ReferencePreviewUrl, setTask4ReferencePreviewUrl] = useState('');
   const [mapFocusPoint, setMapFocusPoint] = useState(null);
 
+  const [mappingRequest, setMappingRequest] = useState(null);
   const [loading, setLoading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [activeWaypoint, setActiveWaypoint] = useState(-1);
@@ -403,10 +406,23 @@ export default function App() {
       setSelectedMission(current => missionsData.some(m => m.mission_id === current) ? current : (missionsData[0]?.mission_id ?? ''));
       setMissionRevision((revision) => revision + 1);
     } catch (error) {
-      setUploadStatus(`${t('uploadFail')}: ${error.message}`);
+      if (error.detail?.code === 'needs_mapping') {
+        // Unknown CSV log: ask for the columns once, then upload the same files again.
+        setMappingRequest({ files: file, detail: error.detail });
+        setUploadStatus(t('uploadNeedsMapping'));
+      } else {
+        setUploadStatus(`${t('uploadFail')}: ${error.message}`);
+      }
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleMappingSave(profile) {
+    await saveFormatProfile(profile);
+    const { files } = mappingRequest;
+    setMappingRequest(null);
+    await handleUpload(files);
   }
 
   const handleDroneSelect = useCallback((droneId) => {
@@ -527,6 +543,16 @@ export default function App() {
         onUpload={handleUpload}
         uploadStatus={uploadStatus}
       />
+
+      {mappingRequest && (
+        <ColumnMappingDialog
+          key={mappingRequest.detail.filename}
+          request={mappingRequest.detail}
+          lang={lang}
+          onSave={handleMappingSave}
+          onCancel={() => { setMappingRequest(null); setUploadStatus(''); }}
+        />
+      )}
 
       <div className="main">
         <Sidebar

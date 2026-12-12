@@ -66,7 +66,7 @@ export default function Header({
             ref={fileRef}
             type="file"
             id="fileInput"
-            accept=".csv,.srt"
+            accept=".csv,.srt,.txt,.tsv"
             multiple
             style={{ display: 'none' }}
             onChange={handleFileChange}

@@ -11,7 +11,14 @@ async function readJson(response, fallbackMessage) {
   }
 
   if (!response.ok) {
-    throw new Error(data?.detail ?? rawBody ?? fallbackMessage);
+    const detail = data?.detail;
+    // Structured errors (e.g. { code: 'needs_mapping', message, ... }) keep their payload.
+    if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+      const error = new Error(detail.message ?? fallbackMessage);
+      error.detail = detail;
+      throw error;
+    }
+    throw new Error(detail ?? rawBody ?? fallbackMessage);
   }
 
   if (data === null) {
@@ -168,6 +175,15 @@ export async function uploadMissionCsv(file) {
   });
 
   return readJson(response, 'Upload failed');
+}
+
+export async function saveFormatProfile(profile) {
+  const response = await fetch('/formats/profiles', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(profile),
+  });
+  return readJson(response, 'Failed to save the column mapping');
 }
 
 export async function createCustomDrone(formData) {

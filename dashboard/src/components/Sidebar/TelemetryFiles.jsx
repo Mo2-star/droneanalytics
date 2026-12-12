@@ -21,8 +21,8 @@ export default function TelemetryFiles({ missions, selected, lang, onSelect, onU
   return <section className="panel-section telemetry-files">
     <h3>{he ? 'קובצי טלמטריה' : 'Telemetry files'} ({[...groups.keys()].filter(id => id !== 'default').length})</h3>
     <button className="upload-btn" disabled={busy} onClick={() => input.current.click()}>{he ? '+ הוספת קבצים' : '+ Add files'}</button>
-    <input ref={input} type="file" multiple accept=".csv,.srt" hidden onChange={e => { const files = Array.from(e.target.files); e.target.value = ''; upload(files); }} />
-    <div className="telemetry-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(Array.from(e.dataTransfer.files)); }}>{he ? 'גרור קובצי CSV / SRT לכאן' : 'Drop CSV / SRT files here'}</div>
+    <input ref={input} type="file" multiple accept=".csv,.srt,.txt,.tsv" hidden onChange={e => { const files = Array.from(e.target.files); e.target.value = ''; upload(files); }} />
+    <div className="telemetry-drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); upload(Array.from(e.dataTransfer.files)); }}>{he ? 'גרור לכאן קובצי טלמטריה (CSV / SRT / לוג טיסה)' : 'Drop telemetry files here (CSV / SRT / flight log)'}</div>
     {status && <p role="status">{status}</p>}
     {[...groups].map(([id, group]) => <div className="telemetry-group" key={id}>
       <div className="telemetry-file-heading"><strong title={group.name}>{group.name}</strong>{id !== 'default' && <button disabled={busy} aria-label={`${he ? 'מחיקה' : 'Delete'} ${group.name}`} onClick={() => run(() => onDelete(id))}>×</button>}</div>

@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from collections import OrderedDict
 
-from backend.config import PREVIEW_CACHE_MAX_BYTES, PREVIEW_CACHE_MAX_ENTRIES
+from backend.config import FORMAT_PROFILES_PATH, PREVIEW_CACHE_MAX_BYTES, PREVIEW_CACHE_MAX_ENTRIES
+from drone_formats.profiles import ProfileStore
 
 # mission_id -> list of telemetry rows (CSV / SRT missions)
 _missions: dict[str, list[dict]] = {}
@@ -17,6 +18,9 @@ _image_missions: dict[str, list[dict]] = {}
 
 # user-defined drones added through the UI
 _custom_drones: list[dict] = []
+
+# saved column mappings for CSV flight logs of other drones
+_format_profiles: ProfileStore = ProfileStore(FORMAT_PROFILES_PATH)
 
 
 class ByteLRUCache(OrderedDict):

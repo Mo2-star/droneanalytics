@@ -6,11 +6,11 @@ from fastapi import File
 from fastapi import HTTPException
 from fastapi import UploadFile
 from models import GPSCoordinate
-from pathlib import Path
 import csv
 import math
 from uuid import uuid4
-from backend.services.telemetry import _build_projection_mosaic, _mosaic_projection_data, _parse_csv, _row_to_footprint
+from backend.services.telemetry import _build_projection_mosaic, _mosaic_projection_data, _row_to_footprint
+from drone_formats import NeedsMapping, parse_telemetry
 from backend.config import (
     MAX_CSV_UPLOAD_BYTES,
     MAX_HEATMAP_CELLS,
@@ -18,7 +18,7 @@ from backend.config import (
     MAX_TELEMETRY_BATCH_BYTES,
     MAX_TELEMETRY_UPLOAD_FILES,
 )
-from backend.state import _missions
+from backend.state import _format_profiles, _missions
 
 router = APIRouter()
 
@@ -299,32 +299,25 @@ async def project_gps_to_pixel(
     }
 
 
-async def _parse_upload(file: UploadFile) -> tuple[dict[str, list[dict]], int]:
-    """Read and parse one CSV/SRT upload. Returns (missions, raw byte count)."""
-    filename = (file.filename or "").lower()
+async def _parse_upload(file: UploadFile) -> tuple[dict[str, list[dict]], int, str]:
+    """Read and parse one telemetry upload. Returns (missions, raw byte count, format id)."""
     raw = await file.read(MAX_CSV_UPLOAD_BYTES + 1)
     if len(raw) > MAX_CSV_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 50 MB).")
     content = raw.decode("utf-8", errors="replace")
     try:
-        if filename.endswith(".srt"):
-            from srt_parser import parse_srt
-            mission_id = Path(file.filename).stem.upper()
-            parsed = parse_srt(content, mission_id=mission_id)
-            if not any(parsed.values()):
-                raise ValueError("SRT contains no valid GPS telemetry.")
-        elif filename.endswith(".csv"):
-            parsed = _parse_csv(content)
-        else:
-            raise HTTPException(status_code=400, detail="Only CSV or SRT files are accepted.")
+        parsed, format_id = parse_telemetry(file.filename or "", content, _format_profiles.all())
+    except NeedsMapping as exc:
+        # The client shows a column-mapping form, saves it with POST /formats/profiles and retries.
+        raise HTTPException(status_code=400, detail=exc.payload) from exc
     except (ValueError, csv.Error) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return parsed, len(raw)
+    return parsed, len(raw), format_id
 
 
 @router.post("/upload")
 async def upload_csv(file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None)):
-    """Add one or more CSV/SRT files to the in-memory telemetry store."""
+    """Add one or more telemetry files (any registered format) to the in-memory store."""
     incoming = ([file] if file else []) + (files or [])
     if not incoming:
         raise HTTPException(status_code=400, detail="Select at least one file.")
@@ -335,9 +328,10 @@ async def upload_csv(file: UploadFile | None = File(None), files: list[UploadFil
         )
     pending = {}
     batch_bytes = 0
+    files_info = []
     # Validate the whole batch before changing the active dataset.
     for item in incoming:
-        parsed, size = await _parse_upload(item)
+        parsed, size, format_id = await _parse_upload(item)
         batch_bytes += size
         if batch_bytes > MAX_TELEMETRY_BATCH_BYTES:
             raise HTTPException(
@@ -345,6 +339,8 @@ async def upload_csv(file: UploadFile | None = File(None), files: list[UploadFil
                 detail=f"Upload too large (max {MAX_TELEMETRY_BATCH_BYTES // (1024 * 1024)} MB in total).",
             )
         file_id = uuid4().hex
+        files_info.append({"filename": item.filename, "format": format_id,
+                           "rows": sum(len(rows) for rows in parsed.values())})
         for original, rows in parsed.items():
             mid = original
             if mid in _missions or mid in pending or '/' in mid:
@@ -368,7 +364,8 @@ async def upload_csv(file: UploadFile | None = File(None), files: list[UploadFil
         if mid in _missions:
             pending[uuid4().hex] = pending.pop(mid)
     _missions.update(pending)
-    return {"status": "ok", "missions": list(pending), "total_rows": sum(map(len, pending.values()))}
+    return {"status": "ok", "missions": list(pending), "total_rows": sum(map(len, pending.values())),
+            "files": files_info}
 
 
 @router.delete("/upload/{file_id}")
