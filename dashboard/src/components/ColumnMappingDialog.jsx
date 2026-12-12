@@ -8,7 +8,7 @@ const FIELD_LABELS = {
   timestamp:    { en: 'Time', he: 'זמן' },
   heading:      { en: 'Heading', he: 'כיוון טיסה' },
   gimbal_yaw:   { en: 'Gimbal yaw', he: 'סבסוב גימבל' },
-  gimbal_pitch: { en: 'Gimbal pitch (−90 = down)', he: 'הטיית גימבל (‎−90 = מטה)' },
+  gimbal_pitch: { en: 'Gimbal pitch (−90 = down)', he: 'הטיית גימבל (מינוס 90 = מטה)' },
   drone_id:     { en: 'Drone ID', he: 'מזהה רחפן' },
   battery_pct:  { en: 'Battery %', he: 'סוללה %' },
 };

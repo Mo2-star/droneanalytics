@@ -128,6 +128,7 @@ html[dir="rtl"] .header-controls {
   transition: opacity .2s;
 }
 .upload-btn:hover { opacity: .85; }
+.upload-btn:disabled { opacity: .45; cursor: not-allowed; }
 #fileInput { display: none; }
 #uploadStatus {
   font-size: 12px;
@@ -899,6 +900,7 @@ html[dir="rtl"] .toggle input:checked + .slider::before { transform: translateX(
   border-bottom: 1px solid var(--border);
   text-align: start;
   white-space: nowrap;
+  unicode-bidi: plaintext;   /* keep "-90" and dates readable in Hebrew */
 }
 
 .column-mapping-error {
