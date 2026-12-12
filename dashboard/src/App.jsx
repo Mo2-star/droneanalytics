@@ -403,7 +403,10 @@ export default function App() {
       const missionsData = await fetchMissions();
       setUploadStatus(`${t('uploadSucceed')} (${uploadData.total_rows})`);
       setMissions(missionsData);
-      setSelectedMission(current => missionsData.some(m => m.mission_id === current) ? current : (missionsData[0]?.mission_id ?? ''));
+      // Show what was just uploaded; otherwise keep the current mission if it still exists.
+      const uploaded = uploadData.missions?.find(id => missionsData.some(m => m.mission_id === id));
+      setSelectedMission(current => uploaded
+        ?? (missionsData.some(m => m.mission_id === current) ? current : (missionsData[0]?.mission_id ?? '')));
       setMissionRevision((revision) => revision + 1);
     } catch (error) {
       if (error.detail?.code === 'needs_mapping') {

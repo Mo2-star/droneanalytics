@@ -686,6 +686,8 @@ function compassName(deg, t) {
 }
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// Percentage for a popup, or '—' when the log has no such field.
+const pct = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? `${n.toFixed(1)}%` : '—'; };
 
 /**
  * Small arrow at the waypoint pointing where the camera faced.
@@ -784,8 +786,8 @@ function makePopup(fp, idx, t) {
     <b>${t('pFoot')}</b> ${fp.width_m} m × ${fp.height_m} m<br>
     ${isNum(fp.camera_yaw) ? `<b>${t('pCam')}</b> ${escapeHtml(viewDetails(fp, t))}<br>` : ''}
     ${fp.view_truncated ? `<i>${escapeHtml(t('pCamTrunc'))}</i><br>` : ''}
-    <b>${t('pBat')}</b>  ${parseFloat(fp.battery_pct).toFixed(1)}%<br>
-    <b>${t('pSig')}</b>  ${parseFloat(fp.signal_pct).toFixed(1)}%<br>
+    <b>${t('pBat')}</b>  ${pct(fp.battery_pct)}<br>
+    <b>${t('pSig')}</b>  ${pct(fp.signal_pct)}<br>
     <b>${t('pWeather')}</b> ${escapeHtml(fp.weather)} ${escapeHtml(fp.wind_m_s)} ${t('windLbl')}<br>
     <b>${t('pSec')}</b>  ${alerts}
   `;

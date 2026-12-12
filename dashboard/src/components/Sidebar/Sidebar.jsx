@@ -1128,7 +1128,7 @@ export default function Sidebar({
                 </div>
                 <div className="wp-badges">
                   <span className="badge badge-weather">{fp.weather}</span>
-                  <span className={`badge ${batCls}`}>{bat.toFixed(0)}%</span>
+                  {Number.isFinite(bat) && <span className={`badge ${batCls}`}>{bat.toFixed(0)}%</span>}
                   <span className={`badge ${memCls}`}>{fp.memory_integrity !== 'OK' ? 'WARN' : 'OK'}</span>
                 </div>
               </div>

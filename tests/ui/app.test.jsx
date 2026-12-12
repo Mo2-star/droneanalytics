@@ -106,3 +106,15 @@ test('an unknown CSV log asks for its columns, saves the mapping and uploads aga
   expect(api.uploadMissionCsv.mock.calls[1][0]).toBe(api.uploadMissionCsv.mock.calls[0][0]);
   expect(container.querySelector('[role="dialog"]')).toBeNull();
 });
+
+test('a successful upload selects the first uploaded mission', async () => {
+  api.fetchMissions.mockResolvedValueOnce([{ mission_id: 'M1' }, { mission_id: 'M2' }])
+    .mockResolvedValue([{ mission_id: 'M1' }, { mission_id: 'M2' }, { mission_id: 'NEW' }]);
+  api.uploadMissionCsv.mockResolvedValueOnce({ total_rows: 3, missions: ['NEW'] });
+  api.fetchMissionData.mockImplementation(id => Promise.resolve(response(id, 3)));
+  await act(async () => root.render(<App />));
+  expect(container.querySelector('#missions').value).toBe('M1');
+  await act(async () => container.querySelector('#upload').click());
+  expect(container.querySelector('#missions').value).toBe('NEW');
+  expect(container.querySelector('#map-data').textContent).toBe('NEW:3');
+});
