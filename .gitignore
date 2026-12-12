@@ -62,3 +62,4 @@ live_logs/
 
 # Saved column mappings for other drones' flight logs (user data)
 /format_profiles.json
+/cameras_custom.json

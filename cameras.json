@@ -1,0 +1,37 @@
+{
+  "_about": "Cameras the image pipeline recognises by EXIF Make/Model. Sensor sizes are the nominal size of the sensor format, in mm (width = long side). focal_length_mm is only a fallback for photos that don't record FocalLength. fov_h/fov_v, when given, are used as-is. Add your own cameras from the dashboard (saved to cameras_custom.json), or here.",
+  "cameras": [
+    {"id": "ricoh-gr-ii",       "name": "Ricoh GR II",                 "make": "RICOH", "models": ["GR II"],
+     "sensor_width_mm": 23.7, "sensor_height_mm": 15.7, "focal_length_mm": 18.3, "fov_h": 65.8, "fov_v": 46.4,
+     "note": "SEKI SouthFork dataset camera; FOV matches its documented 2.9 cm/px GSD at 110 m."},
+    {"id": "sony-dsc-wx220",    "name": "Sony Cyber-shot DSC-WX220",   "make": "SONY",  "models": ["DSC-WX220"],
+     "sensor_width_mm": 6.17, "sensor_height_mm": 4.55},
+
+    {"id": "dji-phantom-3",     "name": "DJI Phantom 3 Pro / Advanced", "make": "DJI",  "models": ["FC300X", "FC300S"],
+     "sensor_width_mm": 6.17, "sensor_height_mm": 4.55, "focal_length_mm": 3.61},
+    {"id": "dji-phantom-4",     "name": "DJI Phantom 4",               "make": "DJI",   "models": ["FC330"],
+     "sensor_width_mm": 6.17, "sensor_height_mm": 4.55, "focal_length_mm": 3.61},
+    {"id": "dji-phantom-4-pro", "name": "DJI Phantom 4 Pro / V2.0 / RTK", "make": "DJI", "models": ["FC6310", "FC6310S", "FC6310R"],
+     "sensor_width_mm": 13.2, "sensor_height_mm": 8.8, "focal_length_mm": 8.8},
+    {"id": "dji-mavic-pro",     "name": "DJI Mavic Pro",               "make": "DJI",   "models": ["FC220"],
+     "sensor_width_mm": 6.17, "sensor_height_mm": 4.55, "focal_length_mm": 4.73},
+    {"id": "dji-mavic-2-pro",   "name": "DJI Mavic 2 Pro",             "make": "DJI",   "models": ["L1D-20c"],
+     "sensor_width_mm": 13.2, "sensor_height_mm": 8.8, "focal_length_mm": 10.26},
+    {"id": "dji-mavic-2-zoom",  "name": "DJI Mavic 2 Zoom",            "make": "DJI",   "models": ["FC2220"],
+     "sensor_width_mm": 6.17, "sensor_height_mm": 4.55},
+    {"id": "dji-mavic-air-2",   "name": "DJI Mavic Air 2",             "make": "DJI",   "models": ["FC3170"],
+     "sensor_width_mm": 6.4, "sensor_height_mm": 4.8},
+    {"id": "dji-air-2s",        "name": "DJI Air 2S",                  "make": "DJI",   "models": ["FC3411"],
+     "sensor_width_mm": 13.2, "sensor_height_mm": 8.8},
+    {"id": "dji-mavic-mini",    "name": "DJI Mavic Mini / Mini 2",     "make": "DJI",   "models": ["FC7203", "FC7303"],
+     "sensor_width_mm": 6.17, "sensor_height_mm": 4.55},
+    {"id": "dji-mini-3-pro",    "name": "DJI Mini 3 Pro",              "make": "DJI",   "models": ["FC3582"],
+     "sensor_width_mm": 9.6, "sensor_height_mm": 7.2},
+    {"id": "dji-mavic-3",       "name": "DJI Mavic 3 (Hasselblad)",    "make": "DJI",   "models": ["L2D-20c"],
+     "sensor_width_mm": 17.3, "sensor_height_mm": 13.0},
+    {"id": "dji-mavic-3e",      "name": "DJI Mavic 3 Enterprise",      "make": "DJI",   "models": ["M3E"],
+     "sensor_width_mm": 17.3, "sensor_height_mm": 13.0},
+    {"id": "dji-zenmuse-p1",    "name": "DJI Zenmuse P1",              "make": "DJI",   "models": ["ZenmuseP1"],
+     "sensor_width_mm": 35.9, "sensor_height_mm": 24.0}
+  ]
+}

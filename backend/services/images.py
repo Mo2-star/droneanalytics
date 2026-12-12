@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import progress
 
-from exif_loader import load_image_dir
+from collections import Counter
+from camera_catalog import normalise_model
+from exif_loader import CAMERA_FIELDS, load_image_dir, read_camera
 from fastapi import HTTPException
 from footprint_calculator import FootprintCalculator
 from models import CameraConfig
@@ -16,7 +18,7 @@ import re
 import time
 from backend.config import BASE_DIR, _DEFAULT_IMAGE_MISSION_DIRS
 from backend.services.camera_view import MAX_MOSAIC_TILT_DEG, camera_view_fields
-from backend.state import _image_missions
+from backend.state import _image_missions, _image_preview_cache
 
 
 def _crop_nonzero_border(image):
@@ -47,6 +49,51 @@ def _autoload_image_missions() -> None:
             continue
         if rows:
             _image_missions[mission_id] = rows
+
+
+def _camera_summary(rows: list[dict]) -> Optional[dict]:
+    """The camera most of a mission's photos were taken with, as the dashboard shows it."""
+    if not rows:
+        return None
+    counts = Counter((r.get("camera_make", ""), r.get("camera_model", "")) for r in rows)
+    (make, model), _ = counts.most_common(1)[0]
+    row = next(r for r in rows if (r.get("camera_make", ""), r.get("camera_model", "")) == (make, model))
+    return {
+        "name": row.get("camera_name") or "",
+        "make": make,
+        "model": model,
+        "known": bool(row.get("camera_known")),
+        "source": row.get("camera_source", "default"),
+        "fov_h": row.get("fov_h"),
+        "fov_v": row.get("fov_v"),
+        "focal_length_mm": row.get("focal_length_mm"),
+        "other_cameras": len(counts) - 1,
+    }
+
+
+def _refresh_cameras(models: list[str]) -> list[str]:
+    """Re-read the camera of every loaded photo taken with one of these EXIF models.
+
+    Called after the camera table changes, so loaded missions pick up the new
+    field of view without being uploaded again. Returns the missions changed.
+    """
+    keys = {normalise_model(m) for m in models}
+    changed = []
+    for mission_id, rows in _image_missions.items():
+        touched = False
+        for row in rows:
+            if normalise_model(row.get("camera_model")) not in keys:
+                continue
+            camera = read_camera(row["path"])
+            if camera is None:
+                continue
+            row.update({k: camera[k] for k in CAMERA_FIELDS if k not in ("width_px", "height_px")})
+            touched = True
+        if touched:
+            changed.append(mission_id)
+            for key in [k for k in _image_preview_cache if len(k) > 1 and k[1] == mission_id]:
+                _image_preview_cache.pop(key, None)
+    return changed
 
 
 def _normalise_mission_id(raw_value: str | None, fallback_prefix: str = "UPLOAD") -> str:

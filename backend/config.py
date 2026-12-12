@@ -46,6 +46,9 @@ DATA_DIR = get_data_path()
 # Saved column mappings for third-party CSV flight logs (drone_formats/profiles.py)
 FORMAT_PROFILES_PATH = DATA_DIR / "format_profiles.json"
 
+# Cameras the user adds from the dashboard (camera_catalog.py); built-ins are in cameras.json
+CAMERAS_CUSTOM_PATH = DATA_DIR / "cameras_custom.json"
+
 
 # Serve static files (dist/)
 DIST_DIR = BASE_DIR / "dist"

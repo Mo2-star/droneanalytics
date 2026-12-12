@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import TelemetryFiles from './TelemetryFiles';
+import CameraInfo from './CameraInfo';
 import LivePanel from './LivePanel';
 import GsdCalculator from './GsdCalculator';
 import Stats from './Stats';
@@ -43,6 +44,7 @@ export default function Sidebar({
   imageExportJob,
   onLoadDefaultImageMission,
   onUploadImageMission,
+  onAddCamera,
   task4ReferenceMeta,
   task4ReferencePreviewUrl,
   onImagePreviewPick,
@@ -760,6 +762,12 @@ export default function Sidebar({
               </option>
             ))}
           </select>
+          <CameraInfo
+            key={selectedImageMission}
+            camera={imageMissions.find((m) => m.mission_id === selectedImageMission)?.camera}
+            lang={lang}
+            onAddCamera={onAddCamera}
+          />
           <div className="projection-chips">
             <button
               type="button"

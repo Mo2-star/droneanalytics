@@ -22,7 +22,7 @@ import tempfile
 import zipfile
 from backend.config import BASE_DIR, MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_FILES, TASK3_UPLOADS_DIR
 from image_alignment import needs_content_alignment
-from backend.services.images import _build_compatible_image_stitcher, _crop_nonzero_border, _detect_clusters, _image_mosaic_projection_data, _image_row_to_footprint, _mosaic_placements, _normalise_mission_id, _prepare_image_preview_inputs
+from backend.services.images import _build_compatible_image_stitcher, _camera_summary, _crop_nonzero_border, _detect_clusters, _image_mosaic_projection_data, _image_row_to_footprint, _mosaic_placements, _normalise_mission_id, _prepare_image_preview_inputs
 from backend.services.telemetry import _build_projection_mosaic, _sanitize_for_json
 from backend.state import _image_missions, _image_preview_cache
 
@@ -153,7 +153,7 @@ async def upload_image_mission(
 async def list_image_missions():
     """List all loaded image missions (separate from CSV/SRT /missions)."""
     return [
-        {"mission_id": mid, "image_count": len(rows), "source": "exif"}
+        {"mission_id": mid, "image_count": len(rows), "source": "exif", "camera": _camera_summary(rows)}
         for mid, rows in _image_missions.items()
         if rows
     ]

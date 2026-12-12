@@ -909,6 +909,84 @@ html[dir="rtl"] .toggle input:checked + .slider::before { transform: translateX(
   font-size: 13px;
 }
 
+.camera-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 12px;
+}
+
+.camera-info-warn { border-color: #f59e0b; }
+
+.camera-info-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.camera-info-note {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.camera-info-warn .camera-info-note { color: #f59e0b; }
+
+.camera-info-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.camera-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.camera-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.camera-form input,
+.camera-form select {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.camera-form-model { color: var(--muted); }
+
+.camera-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.camera-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .task4-focus-pill {
   background: rgba(15, 23, 42, 0.92);
   border: 1px solid rgba(6, 182, 212, 0.7);

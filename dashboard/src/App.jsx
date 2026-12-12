@@ -6,6 +6,7 @@ import Sidebar from './components/Sidebar/Sidebar';
 import { useLanguage } from './hooks/useLanguage';
 import { useTheme } from './hooks/useTheme';
 import {
+  addCamera,
   createCustomDrone,
   fetchDrones,
   fetchImageFootprints,
@@ -291,6 +292,13 @@ export default function App() {
     // preview here as well would start a second render that cancels the first.
     setImageRevision((revision) => revision + 1);
     return missionData;
+  }
+
+  async function handleAddCamera(camera) {
+    await addCamera(camera);
+    // The server re-applied the camera to loaded photos; reload them and re-render.
+    await refreshImageMissions();
+    setImageRevision((revision) => revision + 1);
   }
 
   function handleReRender() {
@@ -608,6 +616,7 @@ export default function App() {
           imageExportJob={selectedImageMission ? buildImageExportJob(selectedImageMission, imagePreviewScale) : null}
           onLoadDefaultImageMission={loadDefaultImageMission}
           onUploadImageMission={handleImageMissionUpload}
+          onAddCamera={handleAddCamera}
           onReRender={handleReRender}
           task4ReferenceMeta={task4ReferenceMeta}
           task4ReferencePreviewUrl={task4ReferencePreviewUrl}

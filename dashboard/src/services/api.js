@@ -186,6 +186,15 @@ export async function saveFormatProfile(profile) {
   return readJson(response, 'Failed to save the column mapping');
 }
 
+export async function addCamera(camera) {
+  const response = await fetch('/cameras', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(camera),
+  });
+  return readJson(response, 'Failed to save the camera');
+}
+
 export async function createCustomDrone(formData) {
   const response = await fetch('/drones', {
     method: 'POST',
