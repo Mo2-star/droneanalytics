@@ -5,11 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 const state = vi.hoisted(() => ({ maps: [], tiles: [], observers: [] }));
 vi.mock('leaflet-draw', () => ({}));
 vi.mock('leaflet', () => {
-  const shape = () => ({ addTo: vi.fn(function () { return this; }), clearLayers: vi.fn(), addLayer: vi.fn(), bindPopup: vi.fn(), bindTooltip: vi.fn(), on: vi.fn(), getBounds: () => [] });
+  const shape = () => ({ addTo: vi.fn(function () { return this; }), clearLayers: vi.fn(), addLayer: vi.fn(), bindPopup: vi.fn(), bindTooltip: vi.fn(), on: vi.fn(), getBounds: () => [], setLatLngs: vi.fn(), hasLayer: () => false, removeLayer: vi.fn() });
   class Polygon { getLatLngs() { return [[{ lat: 32, lng: 34 }, { lat: 32.01, lng: 34 }, { lat: 32, lng: 34.01 }]]; } }
   return { default: {
     map: vi.fn(() => {
-      const map = { handlers: {}, remove: vi.fn(), addLayer: vi.fn(), addControl: vi.fn(), removeLayer: vi.fn(), hasLayer: () => true, fitBounds: vi.fn(), invalidateSize: vi.fn(), on(event, callback) { this.handlers[event] = callback; } };
+      const map = { handlers: {}, remove: vi.fn(), addLayer: vi.fn(), addControl: vi.fn(), removeLayer: vi.fn(), hasLayer: () => true, fitBounds: vi.fn(), invalidateSize: vi.fn(), off: vi.fn(), getZoom: () => 11, setView: vi.fn(), panTo: vi.fn(), on(event, callback) { this.handlers[event] = callback; } };
       state.maps.push(map);
       return map;
     }),
@@ -17,6 +17,7 @@ vi.mock('leaflet', () => {
     layerGroup: shape, FeatureGroup: function () { return shape(); },
     Control: { Draw: function () {} }, Draw: { Event: { CREATED: 'created', DELETED: 'deleted', EDITED: 'edited' } },
     Polygon, Rectangle: Polygon,
+    polyline: vi.fn(shape), polygon: vi.fn(shape), marker: vi.fn(shape), divIcon: vi.fn((opts) => ({ divIcon: opts })),
   } };
 });
 import MapContainer from '../../dashboard/src/components/MapContainer.jsx';

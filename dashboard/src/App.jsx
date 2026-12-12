@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ColumnMappingDialog from './components/ColumnMappingDialog';
 import Header from './components/Header';
 import MapContainer from './components/MapContainer';
 import Sidebar from './components/Sidebar/Sidebar';
 import { useLanguage } from './hooks/useLanguage';
 import { useTheme } from './hooks/useTheme';
 import {
+  addCamera,
   createCustomDrone,
+  deleteCustomDrone,
   fetchDrones,
+  fetchImageFootprints,
   fetchImageMissions,
   fetchImageMosaic,
   fetchMissionData,
@@ -14,6 +18,7 @@ import {
   fetchTask4Reference,
   planMission,
   runRenderJob,
+  saveFormatProfile,
   recommendFlightParams as recommendFlightParamsRequest,
   projectGpsToPixel as projectGpsToPixelRequest,
   projectPixelToGps as projectPixelToGpsRequest,
@@ -29,6 +34,8 @@ const DEFAULT_LAYER_VISIBILITY = {
   footprints: true,
   heatmap: true,
   markers: true,
+  viewDirection: true,
+  imageMission: true,
 };
 
 export default function App() {
@@ -46,6 +53,8 @@ export default function App() {
   const [selectedImageMission, setSelectedImageMission] = useState('');
   const [imageRevision, setImageRevision] = useState(0);
   const [imageMosaicMeta, setImageMosaicMeta] = useState(null);
+  const [imageFpData, setImageFpData] = useState(null);
+  const [activeImage, setActiveImage] = useState(-1);
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [imagePreviewScale, setImagePreviewScale] = useState(0.12);
   const [imagePreviewMode, setImagePreviewMode] = useState('single');
@@ -56,6 +65,7 @@ export default function App() {
   const [task4ReferencePreviewUrl, setTask4ReferencePreviewUrl] = useState('');
   const [mapFocusPoint, setMapFocusPoint] = useState(null);
 
+  const [mappingRequest, setMappingRequest] = useState(null);
   const [loading, setLoading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [activeWaypoint, setActiveWaypoint] = useState(-1);
@@ -173,11 +183,12 @@ export default function App() {
         setFpData(missionData.footprints);
         setHmData(missionData.heatmap);
         setMosaicMeta(missionData.mosaic);
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
         setFpData(null);
         setHmData(null);
         setMosaicMeta(null);
+        setUploadStatus(`${t('missionLoadFail')}: ${error.message}`);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -244,6 +255,20 @@ export default function App() {
     return () => { active = false; };
   }, [imagePreviewMode, selectedImageMission, imageRevision, requestImagePreview, cancelImagePreview]);
 
+  // Image-mission footprints (camera positions and where each photo looked) for the map.
+  useEffect(() => {
+    setActiveImage(-1);
+    if (!selectedImageMission) {
+      setImageFpData(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    fetchImageFootprints(selectedImageMission, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setImageFpData(data); })
+      .catch(() => { if (!controller.signal.aborted) setImageFpData(null); });
+    return () => controller.abort();
+  }, [selectedImageMission, imageRevision]);
+
   async function loadDefaultImageMission() {
     setLoading(true);
     try {
@@ -264,11 +289,18 @@ export default function App() {
     await refreshImageMissions();
     const mid = missionData.mission_id;
     setSelectedImageMission(mid);
+    // Bumping the revision re-runs the image-mission effect, which renders the
+    // preview, even when the same mission ID was uploaded again. Requesting the
+    // preview here as well would start a second render that cancels the first.
     setImageRevision((revision) => revision + 1);
-    // Force the preview URL to rebuild even if the mission_id is unchanged
-    // (the useEffect on selectedImageMission won't fire when the value is the same)
-    requestImagePreview(mid, imagePreviewScale, imagePreviewMode);
     return missionData;
+  }
+
+  async function handleAddCamera(camera) {
+    await addCamera(camera);
+    // The server re-applied the camera to loaded photos; reload them and re-render.
+    await refreshImageMissions();
+    setImageRevision((revision) => revision + 1);
   }
 
   function handleReRender() {
@@ -381,13 +413,29 @@ export default function App() {
       const missionsData = await fetchMissions();
       setUploadStatus(`${t('uploadSucceed')} (${uploadData.total_rows})`);
       setMissions(missionsData);
-      setSelectedMission(current => missionsData.some(m => m.mission_id === current) ? current : (missionsData[0]?.mission_id ?? ''));
+      // Show what was just uploaded; otherwise keep the current mission if it still exists.
+      const uploaded = uploadData.missions?.find(id => missionsData.some(m => m.mission_id === id));
+      setSelectedMission(current => uploaded
+        ?? (missionsData.some(m => m.mission_id === current) ? current : (missionsData[0]?.mission_id ?? '')));
       setMissionRevision((revision) => revision + 1);
     } catch (error) {
-      setUploadStatus(`${t('uploadFail')}: ${error.message}`);
+      if (error.detail?.code === 'needs_mapping') {
+        // Unknown CSV log: ask for the columns once, then upload the same files again.
+        setMappingRequest({ files: file, detail: error.detail });
+        setUploadStatus(t('uploadNeedsMapping'));
+      } else {
+        setUploadStatus(`${t('uploadFail')}: ${error.message}`);
+      }
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleMappingSave(profile) {
+    await saveFormatProfile(profile);
+    const { files } = mappingRequest;
+    setMappingRequest(null);
+    await handleUpload(files);
   }
 
   const handleDroneSelect = useCallback((droneId) => {
@@ -408,6 +456,13 @@ export default function App() {
       setFeasibility(computeFeasibility(draftMission.waypoints, newDrone));
     }
   }, [draftMission]);
+
+  const handleDeleteCustomDrone = useCallback(async (droneId) => {
+    const data = await deleteCustomDrone(droneId);
+    setDrones(data.drones);
+    setSelectedDrone(null);
+    setFeasibility(null);
+  }, []);
 
   const handlePolygonDrawn = useCallback(async (polygonPoints) => {
     if (!polygonPoints) {
@@ -509,6 +564,16 @@ export default function App() {
         uploadStatus={uploadStatus}
       />
 
+      {mappingRequest && (
+        <ColumnMappingDialog
+          key={mappingRequest.detail.filename}
+          request={mappingRequest.detail}
+          lang={lang}
+          onSave={handleMappingSave}
+          onCancel={() => { setMappingRequest(null); setUploadStatus(''); }}
+        />
+      )}
+
       <div className="main">
         <Sidebar
           telemetryMissions={missions}
@@ -543,6 +608,7 @@ export default function App() {
           selectedDrone={selectedDrone}
           onDroneSelect={handleDroneSelect}
           onAddCustomDrone={handleAddCustomDrone}
+          onDeleteCustomDrone={handleDeleteCustomDrone}
           feasibility={feasibility}
           isFeasible={isFeasible}
           selectedMission={selectedMission}
@@ -560,6 +626,7 @@ export default function App() {
           imageExportJob={selectedImageMission ? buildImageExportJob(selectedImageMission, imagePreviewScale) : null}
           onLoadDefaultImageMission={loadDefaultImageMission}
           onUploadImageMission={handleImageMissionUpload}
+          onAddCamera={handleAddCamera}
           onReRender={handleReRender}
           task4ReferenceMeta={task4ReferenceMeta}
           task4ReferencePreviewUrl={task4ReferencePreviewUrl}
@@ -584,6 +651,9 @@ export default function App() {
           plannedMission={draftMission}
           onWaypointDragged={handleWaypointDragged}
           mapFocusPoint={mapFocusPoint}
+          imageFpData={imageFpData}
+          activeImage={activeImage}
+          onImageClick={setActiveImage}
         />
       </div>
     </>

@@ -33,6 +33,9 @@ _LON_RE       = re.compile(r'\[longitude:\s*([+-]?[\d.]+)\]')
 _REL_ALT_RE   = re.compile(r'\[rel_alt:\s*([+-]?[\d.]+)')
 _ABS_ALT_RE   = re.compile(r'abs_alt:\s*([+-]?[\d.]+)\]')
 _FOCAL_LEN_RE = re.compile(r'\[focal_len:\s*([\d.]+)\]')
+# Newer DJI SRTs: [gb_yaw: 12.3 gb_pitch: -90.0 gb_roll: 0.0]
+_GB_YAW_RE    = re.compile(r'gb_yaw:\s*([+-]?[\d.]+)')
+_GB_PITCH_RE  = re.compile(r'gb_pitch:\s*([+-]?[\d.]+)')
 
 
 # ---------------------------------------------------------------------------
@@ -77,8 +80,12 @@ def _parse_block(block_text: str) -> dict | None:
     abs_m = _ABS_ALT_RE.search(block_text)
     focal_m = _FOCAL_LEN_RE.search(block_text)
     ts_m = _TS_RE.search(block_text)
+    gb_yaw_m = _GB_YAW_RE.search(block_text)
+    gb_pitch_m = _GB_PITCH_RE.search(block_text)
 
     return {
+        "gimbal_yaw":   gb_yaw_m.group(1) if gb_yaw_m else "",
+        "gimbal_pitch": gb_pitch_m.group(1) if gb_pitch_m else "",
         "lat":       lat,
         "lon":       lon,
         "rel_alt":   rel_alt,
@@ -143,6 +150,8 @@ def parse_srt(text: str, mission_id: str = "SRT_MISSION") -> dict[str, list[dict
             "Longitude":          str(lon),
             "Altitude_m":         str(p["rel_alt"]),
             "Heading":            str(prev_heading),
+            "Gimbal_Yaw":         p["gimbal_yaw"],     # "" when the SRT has no gimbal data
+            "Gimbal_Pitch":       p["gimbal_pitch"],   # DJI convention (−90 = down)
             "GPS_Tampering":      "0",
             "Data_Leak_Detected": "0",
             "Memory_Integrity":   "OK",

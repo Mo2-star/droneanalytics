@@ -6,13 +6,19 @@
  *  hmData – heatmap API response (or null)
  *  t      – translator function
  */
+// Average of a percentage field; logs from other drones may not record it ('—').
+function avgPct(fps, key) {
+  const values = (fps ?? []).map(fp => parseFloat(fp[key])).filter(Number.isFinite);
+  return values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1) + '%' : '—';
+}
+
 export default function Stats({ fpData, hmData, t }) {
   const fps = fpData?.footprints;
 
   const waypoints = fps ? fps.length : '—';
   const avgAlt    = fps ? (fps.reduce((a, b) => a + b.altitude_m, 0) / fps.length).toFixed(0) : '—';
-  const avgBat    = fps ? (fps.reduce((a, b) => a + parseFloat(b.battery_pct), 0) / fps.length).toFixed(1) + '%' : '—';
-  const avgSig    = fps ? (fps.reduce((a, b) => a + parseFloat(b.signal_pct), 0) / fps.length).toFixed(1) + '%' : '—';
+  const avgBat    = avgPct(fps, 'battery_pct');
+  const avgSig    = avgPct(fps, 'signal_pct');
   const coveragePct = hmData ? hmData.coverage_pct : null;
   const maxOverlap  = hmData ? hmData.max_overlap : '—';
 

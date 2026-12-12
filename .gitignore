@@ -58,3 +58,9 @@ task4_data/
 /seki_southfork_mosaic_export.zip
 /task3_output/
 /sample-dji-drone-dataset/
+live_logs/
+
+# Saved column mappings for other drones' flight logs (user data)
+/format_profiles.json
+/cameras_custom.json
+/drones_custom.json

@@ -5,13 +5,19 @@ from models import CameraConfig
 from models import GimbalMode
 
 # Resource limits (protect memory on large inputs)
-MAX_CSV_UPLOAD_BYTES = 50 * 1024 * 1024        # CSV / SRT telemetry
+MAX_CSV_UPLOAD_BYTES = 200 * 1024 * 1024       # telemetry file (CSV / SRT / flight log), per file
+MAX_TELEMETRY_UPLOAD_FILES = 50                 # CSV / SRT files in one upload request
+MAX_TELEMETRY_BATCH_BYTES = 400 * 1024 * 1024   # telemetry total, all files in one upload
+MAX_STORED_TELEMETRY_ROWS = 500_000             # all telemetry missions kept in memory
 MAX_IMAGE_UPLOAD_FILES = 2000
 MAX_IMAGE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # total, all images in one upload
 PREVIEW_CACHE_MAX_BYTES = 256 * 1024 * 1024     # mosaic PNG cache
 PREVIEW_CACHE_MAX_ENTRIES = 32
 MAX_HEATMAP_CELLS = 250_000
 MAX_PLAN_WAYPOINTS = 50_000                     # mission planner output size
+LIVE_MAX_ROWS = 5_000                           # rows kept per live mission (oldest dropped)
+LIVE_SAMPLE_INTERVAL_S = 1.0                    # one stored telemetry row per this many seconds
+LIVE_MAX_MISSIONS = 3                           # live missions kept in memory (oldest dropped)
 from pathlib import Path
 import sys
 
@@ -28,8 +34,31 @@ def get_base_path() -> Path:
 BASE_DIR = get_base_path()
 
 
+def get_data_path() -> Path:
+    """Folder for data the user creates; next to the .exe when packaged (BASE_DIR is temporary there)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+DATA_DIR = get_data_path()
+
+# Saved column mappings for third-party CSV flight logs (drone_formats/profiles.py)
+FORMAT_PROFILES_PATH = DATA_DIR / "format_profiles.json"
+
+# Cameras the user adds from the dashboard (camera_catalog.py); built-ins are in cameras.json
+CAMERAS_CUSTOM_PATH = DATA_DIR / "cameras_custom.json"
+
+# Drones the user adds for mission planning (drone_catalog.py); built-ins are in drones.json
+DRONES_CUSTOM_PATH = DATA_DIR / "drones_custom.json"
+
+
 # Serve static files (dist/)
 DIST_DIR = BASE_DIR / "dist"
+
+
+# Record of every command sent to a live drone (see backend/routers/live.py)
+LIVE_LOG_DIR = BASE_DIR / "live_logs"
 
 
 DEFAULT_CSV = BASE_DIR / "Drone_Forensics_Dataset.csv"

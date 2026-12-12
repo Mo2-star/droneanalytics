@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-const api = vi.hoisted(() => Object.fromEntries(`createCustomDrone fetchDrones fetchImageMissions fetchImageMosaic fetchMissionData fetchMissions fetchTask4Reference planMission recommendFlightParams projectGpsToPixel projectPixelToGps uploadTask4Reference uploadImageMissionFiles uploadMissionCsv`.split(' ').map(name => [name, vi.fn()])));
+const api = vi.hoisted(() => Object.fromEntries(`createCustomDrone fetchDrones fetchImageMissions fetchImageMosaic fetchMissionData fetchMissions fetchTask4Reference planMission recommendFlightParams projectGpsToPixel projectPixelToGps uploadTask4Reference uploadImageMissionFiles uploadMissionCsv saveFormatProfile`.split(' ').map(name => [name, vi.fn()])));
 vi.mock('../../dashboard/src/services/api', () => api);
 vi.mock('../../dashboard/src/components/Header', () => ({ default: (props) => <div>
   <select id="missions" value={props.selectedMission} onChange={event => props.onMissionChange(event.target.value)}>
@@ -69,4 +69,52 @@ test('initial mission data loads when the backend starts after the frontend', as
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(api.fetchMissions).toHaveBeenCalledTimes(2);
   expect(container.querySelector('#map-data').textContent).toBe('M1:1');
+});
+
+test('an unknown CSV log asks for its columns, saves the mapping and uploads again', async () => {
+  const detail = {
+    code: 'needs_mapping', message: 'unknown columns', filename: 'mission.csv',
+    headers: ['lat', 'lng', 'height(feet)', 'note'],
+    suggestion: { mapping: { latitude: 'lat', longitude: 'lng' }, altitude_unit: 'ft' },
+    sample_rows: [['32.1', '34.8', '164', 'x']],
+    fields: [{ id: 'latitude', required: true }, { id: 'longitude', required: true }, { id: 'altitude', required: true }, { id: 'heading', required: false }],
+  };
+  api.uploadMissionCsv.mockRejectedValueOnce(Object.assign(new Error('unknown columns'), { detail }))
+    .mockResolvedValueOnce({ total_rows: 1 });
+  api.saveFormatProfile.mockResolvedValue({ profile: {} });
+  await act(async () => root.render(<App />));
+  await act(async () => container.querySelector('#upload').click());
+
+  const dialog = container.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const submit = dialog.querySelector('button[type="submit"]');
+  expect(submit.disabled).toBe(true);                       // altitude is still unmapped
+  expect(dialog.querySelector('tbody').textContent).toContain('34.8');
+
+  await act(async () => {
+    const select = dialog.querySelector('select[aria-label="altitude"]');
+    select.value = 'height(feet)'; select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(submit.disabled).toBe(false);
+  await act(async () => submit.click());
+
+  expect(api.saveFormatProfile).toHaveBeenCalledWith({
+    name: 'mission', headers: detail.headers, altitude_unit: 'ft',
+    mapping: { latitude: 'lat', longitude: 'lng', altitude: 'height(feet)' },
+  });
+  expect(api.uploadMissionCsv).toHaveBeenCalledTimes(2);
+  expect(api.uploadMissionCsv.mock.calls[1][0]).toBe(api.uploadMissionCsv.mock.calls[0][0]);
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test('a successful upload selects the first uploaded mission', async () => {
+  api.fetchMissions.mockResolvedValueOnce([{ mission_id: 'M1' }, { mission_id: 'M2' }])
+    .mockResolvedValue([{ mission_id: 'M1' }, { mission_id: 'M2' }, { mission_id: 'NEW' }]);
+  api.uploadMissionCsv.mockResolvedValueOnce({ total_rows: 3, missions: ['NEW'] });
+  api.fetchMissionData.mockImplementation(id => Promise.resolve(response(id, 3)));
+  await act(async () => root.render(<App />));
+  expect(container.querySelector('#missions').value).toBe('M1');
+  await act(async () => container.querySelector('#upload').click());
+  expect(container.querySelector('#missions').value).toBe('NEW');
+  expect(container.querySelector('#map-data').textContent).toBe('NEW:3');
 });

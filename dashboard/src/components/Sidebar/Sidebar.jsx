@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import TelemetryFiles from './TelemetryFiles';
+import CameraInfo from './CameraInfo';
+import LivePanel from './LivePanel';
 import GsdCalculator from './GsdCalculator';
 import Stats from './Stats';
 import { TaskSectionHeader } from './TaskGuide';
@@ -25,6 +27,7 @@ export default function Sidebar({
   selectedDrone,
   onDroneSelect,
   onAddCustomDrone,
+  onDeleteCustomDrone,
   feasibility,
   isFeasible,
   selectedMission,
@@ -42,6 +45,7 @@ export default function Sidebar({
   imageExportJob,
   onLoadDefaultImageMission,
   onUploadImageMission,
+  onAddCamera,
   task4ReferenceMeta,
   task4ReferencePreviewUrl,
   onImagePreviewPick,
@@ -361,12 +365,13 @@ export default function Sidebar({
     }
   }
 
-  const dronesBySeries = (drones ?? []).reduce((acc, d) => {
+  // Built-in drones grouped by series; drones the user added in their own group.
+  const dronesBySeries = (drones ?? []).filter((d) => !d.custom).reduce((acc, d) => {
     (acc[d.series] = acc[d.series] ?? []).push(d);
     return acc;
   }, {});
-  const builtinSeries = Object.keys(dronesBySeries).filter((s) => s !== 'Custom');
-  const customDrones = dronesBySeries.Custom ?? [];
+  const builtinSeries = Object.keys(dronesBySeries);
+  const customDrones = (drones ?? []).filter((d) => d.custom);
 
   const alerts = [];
   fps.forEach((fp, i) => {
@@ -380,6 +385,8 @@ export default function Sidebar({
     { key: 'footprints', label: t('layerFootprints'), id: 'toggleFP' },
     { key: 'heatmap', label: t('layerHeatmap'), id: 'toggleHM' },
     { key: 'markers', label: t('layerWP'), id: 'toggleWP' },
+    { key: 'viewDirection', label: t('layerView'), id: 'toggleView' },
+    { key: 'imageMission', label: t('layerImages'), id: 'toggleImages' },
   ];
 
   const saveDisabledReason = !selectedDrone
@@ -398,6 +405,7 @@ export default function Sidebar({
 
   return (
     <div className="panel" dir={lang === "he" ? "rtl" : "ltr"}>
+      <LivePanel t={t} mission={draftMission} drone={selectedDrone} />
       <TelemetryFiles missions={telemetryMissions} selected={selectedMission} lang={lang} onSelect={onTelemetrySelect} onUpload={onTelemetryUpload} onDelete={onTelemetryDelete} status={telemetryStatus} />
       <div className="panel-section">
         <TaskSectionHeader lang={lang} taskKey="footprint" />
@@ -466,14 +474,39 @@ export default function Sidebar({
                 </optgroup>
               ))}
               {customDrones.length > 0 && (
-                <optgroup label={lang === 'he' ? 'מותאם אישית' : 'Custom'}>
+                <optgroup label={lang === 'he' ? 'הרחפנים שלי' : 'My drones'}>
                   {customDrones.map((d) => (
-                    <option key={d.id} value={d.id}>{d.model}</option>
+                    <option key={d.id} value={d.id}>
+                      {d.series && d.series !== 'Custom' ? `${d.model} (${d.series})` : d.model}
+                    </option>
                   ))}
                 </optgroup>
               )}
               <option value="__add_custom__">{t('planAddCustom') || 'Add custom drone'}</option>
             </select>
+            {selectedDrone?.custom && (
+              <button
+                type="button"
+                className="camera-info-link drone-delete"
+                onClick={async () => {
+                  const question = lang === 'he'
+                    ? `למחוק את "${selectedDrone.model}" מהרחפנים שלך?`
+                    : `Delete "${selectedDrone.model}" from your drones?`;
+                  if (!window.confirm(question)) return;
+                  try {
+                    setCustomError('');
+                    await onDeleteCustomDrone?.(selectedDrone.id);
+                  } catch (err) {
+                    setCustomError(err.message);
+                  }
+                }}
+              >
+                {lang === 'he' ? 'מחיקת הרחפן' : 'Delete this drone'}
+              </button>
+            )}
+            {customError && !showCustomForm && (
+              <p role="alert" style={{ color: '#f87171', fontSize: '11px', margin: '4px 0' }}>{customError}</p>
+            )}
           </div>
 
           {showCustomForm && (
@@ -699,8 +732,13 @@ export default function Sidebar({
               />
             </div>
             <div>
-              <label className="projection-label">
-                {lang === 'he' ? 'גובה AGL (מ׳)' : 'AGL (m)'}
+              <label
+                className="projection-label"
+                title={lang === 'he'
+                  ? 'משמש רק לתמונות שלא שומרות גובה. בתמונות DJI/Autel נקרא הגובה מעל נקודת ההמראה מכל תמונה.'
+                  : 'Used only for photos that do not record their height. DJI/Autel photos supply their own height above take-off.'}
+              >
+                {lang === 'he' ? 'גובה AGL (מ׳, אם חסר בתמונות)' : 'AGL (m, if not in photos)'}
               </label>
               <input
                 type="number"
@@ -751,6 +789,12 @@ export default function Sidebar({
               </option>
             ))}
           </select>
+          <CameraInfo
+            key={selectedImageMission}
+            camera={imageMissions.find((m) => m.mission_id === selectedImageMission)?.camera}
+            lang={lang}
+            onAddCamera={onAddCamera}
+          />
           <div className="projection-chips">
             <button
               type="button"
@@ -1119,7 +1163,7 @@ export default function Sidebar({
                 </div>
                 <div className="wp-badges">
                   <span className="badge badge-weather">{fp.weather}</span>
-                  <span className={`badge ${batCls}`}>{bat.toFixed(0)}%</span>
+                  {Number.isFinite(bat) && <span className={`badge ${batCls}`}>{bat.toFixed(0)}%</span>}
                   <span className={`badge ${memCls}`}>{fp.memory_integrity !== 'OK' ? 'WARN' : 'OK'}</span>
                 </div>
               </div>

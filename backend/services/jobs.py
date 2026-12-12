@@ -43,6 +43,9 @@ class Job:
     created: float = field(default_factory=time.time)
     finished: Optional[float] = None
     cancel_requested: bool = False
+    # Clients sharing this job (identical requests are merged); it is only
+    # cancelled when the last of them cancels.
+    watchers: int = 1
 
     def public(self, queue_position: int = 0) -> dict:
         return {
@@ -137,7 +140,9 @@ def submit(kind: str, handler: Callable, params: dict[str, Any], dedupe_key: str
     kwargs = _coerce(handler, params)
     with _lock:
         for job in _jobs.values():
-            if job.key == dedupe_key and job.status in {"queued", "running"}:
+            if (job.key == dedupe_key and job.status in {"queued", "running"}
+                    and not job.cancel_requested):
+                job.watchers += 1
                 return job
         job = Job(id=uuid.uuid4().hex[:12], kind=kind, key=dedupe_key, handler=handler, kwargs=kwargs)
         _jobs[job.id] = job
@@ -162,6 +167,10 @@ def queue_position(job: Job) -> int:
 
 
 def cancel(job: Job) -> None:
+    with _lock:
+        job.watchers = max(0, job.watchers - 1)
+        if job.watchers > 0:
+            return  # another client still wants this result
     job.cancel_requested = True
     if job.status == "queued":
         job.status, job.stage, job.finished = "cancelled", "Cancelled", time.time()

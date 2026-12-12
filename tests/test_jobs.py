@@ -77,3 +77,64 @@ def test_progress_window_maps_nested_ranges():
             progress.report(1.0)
     progress.report(0.5)  # outside a job: no-op
     assert seen == [0.4, 0.95]
+
+
+def _gated_handler():
+    """Async render stand-in that waits for a gate and reports progress (so cancels are noticed)."""
+    import threading
+    from fastapi.responses import Response
+    gate = threading.Event()
+
+    async def handler(name: str = ''):
+        for _ in range(200):
+            progress.report(0.5, 'Waiting')
+            if gate.wait(0.02):
+                break
+        return Response(content=b'ok', media_type='text/plain')
+    return gate, handler
+
+
+def _wait_job(job, timeout=10):
+    deadline = time.time() + timeout
+    while job.status in {'queued', 'running'} and time.time() < deadline:
+        time.sleep(0.02)
+    return job.status
+
+
+def test_identical_requests_share_a_job_that_survives_one_cancel():
+    # The dashboard used to start the same preview twice after an upload; the
+    # second start cancelled the first, which killed the shared job for both.
+    from backend.services import jobs
+    gate, handler = _gated_handler()
+    first = jobs.submit('preview', handler, {'name': 'a'}, dedupe_key='shared-key')
+    second = jobs.submit('preview', handler, {'name': 'a'}, dedupe_key='shared-key')
+    assert second is first
+    jobs.cancel(first)          # one client gives up
+    gate.set()
+    assert _wait_job(first) == 'done'
+
+
+def test_job_is_cancelled_when_every_client_cancels():
+    from backend.services import jobs
+    gate, handler = _gated_handler()
+    job = jobs.submit('preview', handler, {}, dedupe_key='cancel-all-key')
+    again = jobs.submit('preview', handler, {}, dedupe_key='cancel-all-key')
+    jobs.cancel(job)
+    jobs.cancel(again)
+    try:
+        assert _wait_job(job) == 'cancelled'
+    finally:
+        gate.set()
+
+
+def test_cancelled_job_is_not_handed_to_a_new_request():
+    from backend.services import jobs
+    gate, handler = _gated_handler()
+    old = jobs.submit('preview', handler, {}, dedupe_key='fresh-key')
+    jobs.cancel(old)
+    new = jobs.submit('preview', handler, {}, dedupe_key='fresh-key')
+    try:
+        assert new is not old
+    finally:
+        gate.set()
+        _wait_job(new)

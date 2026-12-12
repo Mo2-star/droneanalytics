@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { escapeHtml } from '../utils/html';
+import { liveStore, MAX_COVERED } from '../services/liveStore';
 import 'leaflet-draw';
 import 'leaflet-draw/dist/leaflet.draw.css';
 
@@ -12,13 +13,26 @@ import 'leaflet-draw/dist/leaflet.draw.css';
 const FULL_EDIT_THRESHOLD    = 200;
 const REDUCED_EDIT_THRESHOLD = 500;
 
+// ── Camera-direction rendering ──────────────────────────────────────────────
+// Above this many waypoints, only every Nth direction arrow is drawn.
+const MAX_VIEW_ARROWS = 500;
+// Measured gimbal angles are amber; angles estimated from the flight path are slate.
+const VIEW_COLOR_MEASURED = '#f59e0b';
+const VIEW_COLOR_DERIVED  = '#94a3b8';
+// Below this tilt from vertical the camera counts as pointing straight down.
+const NEAR_NADIR_DEG = 5;
+// Image-mission overlay colour (telemetry missions use blue/cyan).
+const IMAGE_COLOR = '#a855f7';
+// Live drone overlay (trail, current view, covered area).
+const LIVE_COLOR = '#22c55e';
+
 /**
  * MapContainer — vanilla Leaflet map, initialized once, updated via effects.
  *
  * Props:
  *  fpData         – footprints API response (or null)
  *  hmData         – heatmap API response (or null)
- *  layers         – { path, footprints, heatmap, markers } booleans
+ *  layers         – { path, footprints, heatmap, markers, viewDirection } booleans
  *  lang           – 'en' | 'he'
  *  t              – translator function
  *  activeWaypoint – number (index)
@@ -27,6 +41,9 @@ const REDUCED_EDIT_THRESHOLD = 500;
  *  plannedMission – mission planning API response (or null)
  *  onWaypointDragged - callback when user drags a planned waypoint
  *  mapFocusPoint  – { lat, lon, x, y, missionId, target } or null
+ *  imageFpData    – image-mission footprints API response (or null)
+ *  activeImage    – index of the selected image (-1 for none)
+ *  onImageClick   – (idx) => void
  */
 export default function MapContainer({
   fpData,
@@ -41,6 +58,9 @@ export default function MapContainer({
   plannedMission,
   onWaypointDragged,
   mapFocusPoint,
+  imageFpData,
+  activeImage = -1,
+  onImageClick,
 }) {
   const mapRef     = useRef(null); // Leaflet map instance
   const mapDivRef  = useRef(null); // DOM div
@@ -49,6 +69,7 @@ export default function MapContainer({
   const planLayerRef = useRef(null); // Layer for planned mission waypoints
   const focusLayerRef = useRef(null); // Layer for Task 4 selected map point
   const baseTileLayerRef = useRef(null); // active basemap layer
+  const fittedImageDataRef = useRef(null); // image mission the view was last fitted to
   const onPolygonDrawnRef = useRef(onPolygonDrawn);
   useEffect(() => {
     onPolygonDrawnRef.current = onPolygonDrawn;
@@ -73,6 +94,11 @@ export default function MapContainer({
       footprints: L.layerGroup().addTo(map),
       heatmap:    L.layerGroup().addTo(map),
       markers:    L.layerGroup().addTo(map),
+      viewDirection: L.layerGroup().addTo(map), // one arrow per waypoint
+      viewCone:      L.layerGroup().addTo(map), // what the active waypoint's camera saw
+      imageMission:  L.layerGroup().addTo(map), // image mission: route, footprints, camera positions
+      imageArrows:   L.layerGroup().addTo(map), // image mission camera directions
+      imageCone:     L.layerGroup().addTo(map), // what the selected image's camera saw
     };
     
     // Add draw layer
@@ -161,14 +187,103 @@ export default function MapContainer({
     baseTileLayerRef.current = nextBaseLayer;
   }, [mapStyle]);
 
+  // ── Live drone: marker, trail, current view and covered area ────
+  // Updated straight from the live store (about 4 times a second), without
+  // going through React state, so the rest of the dashboard never re-renders.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+
+    const group = L.layerGroup().addTo(map);
+    const coveredGroup = L.layerGroup().addTo(group);
+    const trailLine = L.polyline([], {
+      color: LIVE_COLOR, weight: 3, opacity: 0.9, interactive: false,
+    }).addTo(group);
+    const viewPolygon = L.polygon([], {
+      color: LIVE_COLOR, weight: 2, dashArray: '5 4', fillColor: LIVE_COLOR, fillOpacity: 0.18, interactive: false,
+    });
+    let marker = null;
+    const coveredLayers = [];
+    let renderedTotal = 0;
+    let epoch = -1;
+    let hadPosition = false;
+
+    const stopFollowing = () => liveStore.setFollow(false);
+    map.on('dragstart', stopFollowing);
+
+    function render() {
+      const live = liveStore.getState();
+
+      if (live.epoch !== epoch) {            // trail was cleared or a new flight began
+        coveredGroup.clearLayers();
+        coveredLayers.length = 0;
+        renderedTotal = 0;
+        epoch = live.epoch;
+        hadPosition = false;
+      }
+
+      trailLine.setLatLngs(live.trail);
+
+      const fresh = Math.min(live.coveredTotal - renderedTotal, live.covered.length);
+      for (let i = live.covered.length - fresh; i < live.covered.length; i += 1) {
+        const polygon = L.polygon(live.covered[i], {
+          stroke: false, fillColor: LIVE_COLOR, fillOpacity: 0.12, interactive: false,
+        }).addTo(coveredGroup);
+        coveredLayers.push(polygon);
+        if (coveredLayers.length > MAX_COVERED) coveredGroup.removeLayer(coveredLayers.shift());
+      }
+      renderedTotal = live.coveredTotal;
+
+      const footprint = live.footprint;
+      const corners = footprint?.view_corners ?? footprint?.corners;
+      if (corners?.length === 4) {
+        viewPolygon.setLatLngs(corners.map((c) => [c.lat, c.lon]));
+        if (!group.hasLayer(viewPolygon)) group.addLayer(viewPolygon);
+      } else if (group.hasLayer(viewPolygon)) {
+        group.removeLayer(viewPolygon);
+      }
+
+      const data = live.data;
+      if (!data || !isNum(data.lat) || !isNum(data.lon)) {
+        if (marker) { group.removeLayer(marker); marker = null; }
+        return;
+      }
+      const position = [data.lat, data.lon];
+      const heading = data.heading_deg ?? data.yaw_deg ?? 0;
+      if (!marker) {
+        marker = L.marker(position, { icon: makeLiveIcon(), interactive: false, keyboard: false, zIndexOffset: 1000 });
+        group.addLayer(marker);
+      } else {
+        marker.setLatLng(position);
+      }
+      const arrow = marker.getElement()?.querySelector('.live-drone-svg');
+      if (arrow) arrow.style.transform = `rotate(${heading}deg)`;
+
+      if (!hadPosition) {                    // first fix of this flight: jump there
+        hadPosition = true;
+        map.setView(position, Math.max(map.getZoom(), 17), { animate: false });
+      } else if (live.follow && !map.getBounds().pad(-0.3).contains(position)) {
+        map.panTo(position);
+      }
+    }
+
+    render();
+    const unsubscribe = liveStore.subscribe(render);
+    return () => {
+      unsubscribe();
+      map.off('dragstart', stopFollowing);
+      map.removeLayer(group);
+    };
+  }, []);
+
   // ── Re-render mission data when fpData / hmData / lang change ───
   useEffect(() => {
     const map = mapRef.current;
     const lg  = layersRef.current;
     if (!map || !lg) return;
 
-    // Clear all layers
-    Object.values(lg).forEach(l => l.clearLayers());
+    // Clear the telemetry layers (view cone and image mission have their own effects)
+    ['path', 'footprints', 'heatmap', 'markers', 'viewDirection'].forEach((name) => lg[name].clearLayers());
 
     const fps = fpData?.footprints;
     if (!fps || fps.length === 0) return;
@@ -182,8 +297,9 @@ export default function MapContainer({
 
     // Footprints + markers
     fps.forEach((fp, i) => {
-      // Camera footprint polygon
-      const poly = L.polygon(fp.corners.map(c => [c.lat, c.lon]), {
+      // Camera footprint polygon — the real (possibly tilted) view when the
+      // backend provides it, otherwise the straight-down rectangle.
+      const poly = L.polygon((fp.view_corners ?? fp.corners).map(c => [c.lat, c.lon]), {
         color: '#06b6d4', weight: 1,
         fillColor: '#06b6d4', fillOpacity: 0.06, opacity: 0.5,
       });
@@ -200,6 +316,14 @@ export default function MapContainer({
       marker.bindPopup(makePopup(fp, i + 1, t));
       marker.on('click', () => onWaypointClick(fp.nadir.lat, fp.nadir.lon, i));
       lg.markers.addLayer(marker);
+    });
+
+    // Camera direction arrows (thinned out on very long missions)
+    const arrowStep = Math.ceil(fps.length / MAX_VIEW_ARROWS);
+    fps.forEach((fp, i) => {
+      if (i % arrowStep !== 0 && i !== fps.length - 1) return;
+      const arrow = makeViewArrow(fp);
+      if (arrow) lg.viewDirection.addLayer(arrow);
     });
 
     // Start / End labels
@@ -240,7 +364,82 @@ export default function MapContainer({
     toggle('footprints', layers.footprints);
     toggle('heatmap',    layers.heatmap);
     toggle('markers',    layers.markers);
+    // Missing flag (callers that predate this layer) means "shown".
+    const showView = layers.viewDirection !== false;
+    toggle('viewDirection', showView);
+    toggle('viewCone',      showView);
+    const showImages = layers.imageMission !== false;
+    toggle('imageMission', showImages);
+    toggle('imageArrows',  showImages && showView);
+    toggle('imageCone',    showImages && showView);
   }, [layers]);
+
+  // ── Image mission overlay ───────────────────────────────────────
+  useEffect(() => {
+    const map = mapRef.current;
+    const lg  = layersRef.current;
+    if (!map || !lg) return;
+    lg.imageMission.clearLayers();
+    lg.imageArrows.clearLayers();
+
+    const fps = imageFpData?.footprints;
+    if (!fps || fps.length === 0) return;
+
+    const route = L.polyline(fps.map(f => [f.nadir.lat, f.nadir.lon]), {
+      color: IMAGE_COLOR, weight: 2, opacity: 0.8, dashArray: '2 6',
+    });
+    lg.imageMission.addLayer(route);
+
+    fps.forEach((fp, i) => {
+      const poly = L.polygon((fp.view_corners ?? fp.corners).map(c => [c.lat, c.lon]), {
+        color: IMAGE_COLOR, weight: 1, fillColor: IMAGE_COLOR, fillOpacity: 0.06, opacity: 0.5,
+      });
+      poly.bindPopup(makeImagePopup(fp, i + 1, t));
+      lg.imageMission.addLayer(poly);
+
+      const marker = L.circleMarker([fp.nadir.lat, fp.nadir.lon], {
+        radius: 5, color: IMAGE_COLOR, fillColor: IMAGE_COLOR, fillOpacity: 0.9, weight: 2,
+      });
+      marker.bindPopup(makeImagePopup(fp, i + 1, t));
+      marker.on('click', () => onImageClick?.(i));
+      lg.imageMission.addLayer(marker);
+    });
+
+    const arrowStep = Math.ceil(fps.length / MAX_VIEW_ARROWS);
+    fps.forEach((fp, i) => {
+      if (i % arrowStep !== 0 && i !== fps.length - 1) return;
+      const arrow = makeViewArrow(fp);
+      if (arrow) lg.imageArrows.addLayer(arrow);
+    });
+
+    // Fit once per newly loaded mission, not on every language switch.
+    if (fittedImageDataRef.current !== imageFpData) {
+      fittedImageDataRef.current = imageFpData;
+      try { map.fitBounds(route.getBounds(), { padding: [30, 30] }); } catch (_) {}
+    }
+  }, [imageFpData, t, onImageClick]);
+
+  // ── View cone for the selected image ────────────────────────────
+  useEffect(() => {
+    const lg = layersRef.current;
+    if (!lg) return;
+    lg.imageCone.clearLayers();
+
+    const fp = imageFpData?.footprints?.[activeImage];
+    if (!fp) return;
+    for (const shape of makeViewCone(fp, t)) lg.imageCone.addLayer(shape);
+  }, [activeImage, imageFpData, t]);
+
+  // ── View cone for the active waypoint ───────────────────────────
+  useEffect(() => {
+    const lg = layersRef.current;
+    if (!lg) return;
+    lg.viewCone.clearLayers();
+
+    const fp = fpData?.footprints?.[activeWaypoint];
+    if (!fp) return;
+    for (const shape of makeViewCone(fp, t)) lg.viewCone.addLayer(shape);
+  }, [activeWaypoint, fpData, t]);
 
   // ── Fly to active waypoint when changed via sidebar ─────────────
   useEffect(() => {
@@ -468,6 +667,111 @@ function addLabel(layerGroup, pos, text, color) {
   layerGroup.addLayer(L.marker([pos.lat, pos.lon], { icon }));
 }
 
+/** Marker for the live drone: a dot with an arrow that is rotated to the heading. */
+function makeLiveIcon() {
+  const html = `
+    <svg class="live-drone-svg" width="44" height="44" viewBox="-22 -22 44 44" aria-hidden="true"
+         style="overflow:visible;pointer-events:none">
+      <circle r="9" fill="${LIVE_COLOR}" fill-opacity=".25"/>
+      <circle r="5" fill="${LIVE_COLOR}" stroke="#ffffff" stroke-width="2"/>
+      <path d="M0 -21 L-6 -10 L6 -10 Z" fill="${LIVE_COLOR}" stroke="rgba(0,0,0,.45)" stroke-width=".8"/>
+    </svg>`;
+  return L.divIcon({ className: 'live-drone', html, iconSize: [44, 44], iconAnchor: [22, 22] });
+}
+
+/** Compass name for a bearing, from the translated 8-point list. */
+function compassName(deg, t) {
+  const names = t('compass').split(',');
+  return names[Math.round((((deg % 360) + 360) % 360) / 45) % 8] ?? '';
+}
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// Percentage for a popup, or '—' when the log has no such field.
+const pct = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? `${n.toFixed(1)}%` : '—'; };
+
+/**
+ * Small arrow at the waypoint pointing where the camera faced.
+ * Fixed screen size so it stays readable at every zoom level.
+ * Returns null when the footprint carries no camera direction.
+ */
+function makeViewArrow(fp) {
+  if (!isNum(fp.camera_yaw)) return null;
+  const measured = fp.angles_source === 'gimbal';
+  const color = measured ? VIEW_COLOR_MEASURED : VIEW_COLOR_DERIVED;
+  const dash = measured ? '' : 'stroke-dasharray="3 2"';
+  const html = `
+    <svg width="44" height="44" viewBox="-22 -22 44 44" aria-hidden="true"
+         style="overflow:visible;pointer-events:none;transform:rotate(${fp.camera_yaw}deg)">
+      <line x1="0" y1="-4" x2="0" y2="-15" stroke="${color}" stroke-width="2.5" stroke-linecap="round" ${dash}/>
+      <path d="M0 -22 L-5.5 -13 L5.5 -13 Z" fill="${color}" stroke="rgba(0,0,0,.35)" stroke-width=".8"/>
+    </svg>`;
+  return L.marker([fp.nadir.lat, fp.nadir.lon], {
+    icon: L.divIcon({ className: 'view-arrow', html, iconSize: [44, 44], iconAnchor: [22, 22] }),
+    interactive: false,
+    keyboard: false,
+  });
+}
+
+/**
+ * Shapes showing what the camera saw at one waypoint: the view footprint,
+ * a "flashlight" from the drone to its far edge (tilted cameras only),
+ * a line to the image centre (look_at), and a dashed far edge when the
+ * backend clipped the view at its maximum range.
+ */
+function makeViewCone(fp, t) {
+  if (!Array.isArray(fp.view_corners) || fp.view_corners.length !== 4) return [];
+  const measured = fp.angles_source === 'gimbal';
+  const color = measured ? VIEW_COLOR_MEASURED : VIEW_COLOR_DERIVED;
+  const drone = [fp.nadir.lat, fp.nadir.lon];
+  const [farLeft, farRight] = fp.view_corners.map(c => [c.lat, c.lon]);
+  const shapes = [];
+
+  const view = L.polygon(fp.view_corners.map(c => [c.lat, c.lon]), {
+    color, weight: 2, fillColor: color, fillOpacity: 0.2,
+  });
+  view.bindTooltip(escapeHtml(`${t('pCam')} ${viewDetails(fp, t)}`), { sticky: true });
+  shapes.push(view);
+
+  if (isNum(fp.camera_pitch) && Math.abs(fp.camera_pitch) > NEAR_NADIR_DEG) {
+    shapes.push(L.polygon([drone, farLeft, farRight], {
+      color, weight: 1, opacity: 0.7, fillColor: color, fillOpacity: 0.08, interactive: false,
+    }));
+  }
+  if (fp.view_truncated) {
+    shapes.push(L.polyline([farLeft, farRight], {
+      color, weight: 4, dashArray: '2 8', lineCap: 'round', interactive: false,
+    }));
+  }
+  if (fp.look_at) {
+    const target = [fp.look_at.lat, fp.look_at.lon];
+    shapes.push(L.polyline([drone, target], { color, weight: 2, interactive: false }));
+    shapes.push(L.circleMarker(target, {
+      radius: 6, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1, interactive: false,
+    }));
+  }
+  return shapes;
+}
+
+/** "90° E · tilt 45° (measured)" — plain text, escape before inserting as HTML. */
+function viewDetails(fp, t) {
+  if (!isNum(fp.camera_yaw)) return '';
+  const tilt = isNum(fp.camera_pitch) ? ` · ${t('pTilt')} ${Math.round(fp.camera_pitch)}°` : '';
+  const source = fp.angles_source === 'gimbal' ? t('camGimbal') : t('camDerived');
+  return `${Math.round(fp.camera_yaw)}° ${compassName(fp.camera_yaw, t)}${tilt} (${source})`;
+}
+
+function makeImagePopup(fp, idx, t) {
+  return `
+    <div class="popup-title">📷 ${t('pImage')} #${idx}</div>
+    ${fp.filename ? `<b>${t('pFile')}</b> ${escapeHtml(fp.filename)}<br>` : ''}
+    ${fp.timestamp ? `<b>${t('pTime')}</b> ${escapeHtml(fp.timestamp)}<br>` : ''}
+    <b>${t('pAlt')}</b>  ${escapeHtml(fp.altitude_m)} m<br>
+    <b>${t('pFoot')}</b> ${escapeHtml(fp.width_m)} m × ${escapeHtml(fp.height_m)} m<br>
+    ${isNum(fp.camera_yaw) ? `<b>${t('pCam')}</b> ${escapeHtml(viewDetails(fp, t))}<br>` : ''}
+    ${fp.view_truncated ? `<i>${escapeHtml(t('pCamTrunc'))}</i>` : ''}
+  `;
+}
+
 function makePopup(fp, idx, t) {
   const tamper = fp.gps_tampering === '1' ? t('pTamper') : '';
   const leak   = fp.data_leak     === '1' ? t('pLeak')   : '';
@@ -480,8 +784,10 @@ function makePopup(fp, idx, t) {
     <b>${t('pType')}</b> ${escapeHtml(fp.mission_type)}<br>
     <b>${t('pAlt')}</b>  ${fp.altitude_m} m<br>
     <b>${t('pFoot')}</b> ${fp.width_m} m × ${fp.height_m} m<br>
-    <b>${t('pBat')}</b>  ${parseFloat(fp.battery_pct).toFixed(1)}%<br>
-    <b>${t('pSig')}</b>  ${parseFloat(fp.signal_pct).toFixed(1)}%<br>
+    ${isNum(fp.camera_yaw) ? `<b>${t('pCam')}</b> ${escapeHtml(viewDetails(fp, t))}<br>` : ''}
+    ${fp.view_truncated ? `<i>${escapeHtml(t('pCamTrunc'))}</i><br>` : ''}
+    <b>${t('pBat')}</b>  ${pct(fp.battery_pct)}<br>
+    <b>${t('pSig')}</b>  ${pct(fp.signal_pct)}<br>
     <b>${t('pWeather')}</b> ${escapeHtml(fp.weather)} ${escapeHtml(fp.wind_m_s)} ${t('windLbl')}<br>
     <b>${t('pSec')}</b>  ${alerts}
   `;

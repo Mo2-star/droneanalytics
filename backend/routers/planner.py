@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from drone_catalog import BUILTIN_DRONES
 from drone_catalog import DroneSpec
 from drone_catalog import check_feasibility
 from fastapi import APIRouter
@@ -15,7 +14,6 @@ from typing import Optional
 import math
 from backend.config import _DEFAULT_CAMERA
 from backend.services.drones import _lookup_drone_spec
-from backend.state import _custom_drones
 
 router = APIRouter()
 
@@ -95,30 +93,8 @@ async def plan_mission(req: PlanRequest):
     feasibility_result: Optional[dict] = None
 
     if req.drone_id is not None:
-        # Path 1: catalog lookup by drone_id (built-ins + custom drones added
-        # to this session via POST /drones).
-        drone: Optional[DroneSpec] = next(
-            (d for d in BUILTIN_DRONES if d.id == req.drone_id), None
-        )
-        if drone is None:
-            # Try custom drones (stored as plain dicts, not DroneSpec)
-            custom = next((d for d in _custom_drones if d["id"] == req.drone_id), None)
-            if custom is None:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        f"Unknown drone_id '{req.drone_id}'. "
-                        "Use GET /drones to list available drone IDs."
-                    ),
-                )
-            drone = DroneSpec(
-                id=custom["id"],
-                series=custom.get("series", "Custom"),
-                model=custom["model"],
-                cruise_speed_kmh=custom["cruise_speed_kmh"],
-                max_speed_kmh=custom.get("max_speed_kmh", custom["cruise_speed_kmh"]),
-                max_flight_time_min=custom["max_flight_time_min"],
-            )
+        # Path 1: catalog lookup by drone_id (built-ins + drones the user added).
+        drone = _lookup_drone_spec(req.drone_id, status_code=400)
         feasibility_result = check_feasibility(drone, route_distance_m)
 
     elif req.cruise_speed_kmh is not None and req.safe_flight_time_min is not None:

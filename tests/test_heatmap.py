@@ -236,6 +236,24 @@ class TestObliqueFootprint(unittest.TestCase):
         self.assertIsInstance(fp, FootprintResult)
         self.assertEqual(len(fp.corners), 4)
 
+    def test_forward_pitch_heading_east_shifts_footprint_east(self):
+        """Heading=90° (East), pitch>0° → footprint centre should be east of nadir."""
+        fp = _make_oblique_footprint(self.LAT, self.LON, self.ALT, pitch=20.0, heading=90.0)
+        avg_lon = sum(c.lon for c in fp.corners) / 4
+        self.assertGreater(avg_lon, self.LON)
+
+    def test_forward_pitch_heading_west_shifts_footprint_west(self):
+        """Heading=270° (West), pitch>0° → footprint centre should be west of nadir."""
+        fp = _make_oblique_footprint(self.LAT, self.LON, self.ALT, pitch=20.0, heading=270.0)
+        avg_lon = sum(c.lon for c in fp.corners) / 4
+        self.assertLess(avg_lon, self.LON)
+
+    def test_forward_pitch_heading_south_shifts_footprint_south(self):
+        """Heading=180° (South), pitch>0° → footprint centre should be south of nadir."""
+        fp = _make_oblique_footprint(self.LAT, self.LON, self.ALT, pitch=20.0, heading=180.0)
+        avg_lat = sum(c.lat for c in fp.corners) / 4
+        self.assertLess(avg_lat, self.LAT)
+
 
 # ---------------------------------------------------------------------------
 

@@ -5,37 +5,17 @@ from footprint_calculator import FootprintCalculator
 from models import DroneTelemetry
 from models import GPSCoordinate
 from typing import Optional
-import csv
-import io
 import math
 import numpy as np
+from drone_formats.native_csv import parse_native_csv
 from backend.config import DEFAULT_CSV, _DEFAULT_CAMERA
+from backend.services.camera_view import camera_view_fields, parse_optional_angle
 from backend.state import _missions
 
 
-def _parse_csv(content: str) -> dict[str, list[dict]]:
-    """Parse CSV text, group rows by Mission_ID."""
-    reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff")), strict=True)
-    required = {"Mission_ID", "Latitude", "Longitude", "Altitude_m"}
-    if not required.issubset(reader.fieldnames or []):
-        raise ValueError("CSV must contain Mission_ID, Latitude, Longitude and Altitude_m.")
-    missions: dict[str, list[dict]] = {}
-    for line_number, row in enumerate(reader, start=2):
-        mid = (row.get("Mission_ID") or "").strip()
-        try:
-            lat, lon, alt = (float(row[name]) for name in ("Latitude", "Longitude", "Altitude_m"))
-            heading = float(row.get("Heading", row.get("heading", 0)) or 0)
-        except (TypeError, ValueError):
-            raise ValueError(f"CSV row {line_number} has missing or invalid telemetry.")
-        if (not mid or None in row or not all(math.isfinite(v) for v in (lat, lon, alt, heading))
-                or not -90 < lat < 90 or not -180 <= lon <= 180):
-            raise ValueError(f"CSV row {line_number} has invalid mission or GPS values.")
-        if mid not in missions:
-            missions[mid] = []
-        missions[mid].append(row)
-    if not missions:
-        raise ValueError("CSV contains no telemetry rows.")
-    return missions
+_parse_csv = parse_native_csv
+
+MIN_FOOTPRINT_ALT_M = 1.0
 
 
 def _load_default() -> None:
@@ -49,10 +29,11 @@ def _row_to_footprint(row: dict) -> Optional[dict]:
     try:
         lat = float(row["Latitude"])
         lon = float(row["Longitude"])
-        alt = float(row["Altitude_m"])
+        recorded_alt = float(row["Altitude_m"])
         heading = float(row.get("Heading", row.get("heading", 0.0)) or 0.0)
-        if alt <= 0:
-            alt = 1.0
+        # Flight logs start and end on the ground (0.01 m): a footprint that small rounds
+        # to zero width and breaks the mosaic's pixel size, so compute it from at least 1 m.
+        alt = max(recorded_alt, MIN_FOOTPRINT_ALT_M)
 
         telemetry = DroneTelemetry(
             position=GPSCoordinate(lat=lat, lon=lon, alt=alt),
@@ -60,6 +41,14 @@ def _row_to_footprint(row: dict) -> Optional[dict]:
             camera=_DEFAULT_CAMERA,
         )
         result = FootprintCalculator(telemetry).compute()
+        view = camera_view_fields(
+            telemetry.position,
+            flight_heading_deg=heading,
+            fov_h=_DEFAULT_CAMERA.fov_h,
+            fov_v=_DEFAULT_CAMERA.fov_v,
+            gimbal_yaw_deg=parse_optional_angle(row.get("Gimbal_Yaw", row.get("gimbal_yaw"))),
+            dji_gimbal_pitch_deg=parse_optional_angle(row.get("Gimbal_Pitch", row.get("gimbal_pitch"))),
+        )
         return {
             "nadir":  {"lat": lat, "lon": lon},
             "corners": [
@@ -67,7 +56,8 @@ def _row_to_footprint(row: dict) -> Optional[dict]:
             ],
             "width_m":  round(result.ground_width_m, 1),
             "height_m": round(result.ground_height_m, 1),
-            "altitude_m": alt,
+            **view,
+            "altitude_m": recorded_alt if recorded_alt > 0 else MIN_FOOTPRINT_ALT_M,
             "timestamp":  row.get("Timestamp", ""),
             "mission_type": row.get("Mission_Type", ""),
             "battery_pct":  row.get("Battery_pct", ""),
