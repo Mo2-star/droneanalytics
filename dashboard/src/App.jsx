@@ -182,11 +182,12 @@ export default function App() {
         setFpData(missionData.footprints);
         setHmData(missionData.heatmap);
         setMosaicMeta(missionData.mosaic);
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
         setFpData(null);
         setHmData(null);
         setMosaicMeta(null);
+        setUploadStatus(`${t('missionLoadFail')}: ${error.message}`);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }

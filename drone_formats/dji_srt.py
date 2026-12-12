@@ -15,7 +15,9 @@ class DjiSrt:
     description = "Subtitle telemetry DJI records next to each video."
 
     def detect(self, source: Source) -> float:
-        if _DJI_SRT_MARK.search(source.body[:20_000]):
+        if source.is_binary:
+            return 0.0
+        if _DJI_SRT_MARK.search(source.head):
             return 1.0
         return 0.5 if source.suffix == ".srt" else 0.0
 

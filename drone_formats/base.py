@@ -23,17 +23,42 @@ from typing import Protocol, Sequence
 MissionRows = dict[str, list[dict]]
 
 
+HEAD_BYTES = 64 * 1024
+
+
 @dataclass
 class Source:
-    """One uploaded telemetry file, decoded, plus the saved column-mapping profiles."""
+    """One uploaded telemetry file (its bytes) plus the saved column-mapping profiles.
+
+    Text is decoded only when an adapter asks for it, so binary logs are never
+    mangled and a large binary file is never decoded just to be identified.
+    """
     filename: str
-    text: str
+    raw: bytes
     profiles: Sequence[dict] = field(default_factory=tuple)
+
+    def __post_init__(self):
+        if isinstance(self.raw, str):
+            self.raw = self.raw.encode("utf-8")
+
+    @cached_property
+    def is_binary(self) -> bool:
+        """True for files that are not text (NUL bytes near the start)."""
+        return b"\x00" in self.raw[:4096]
+
+    @cached_property
+    def text(self) -> str:
+        return self.raw.decode("utf-8", errors="replace")
 
     @cached_property
     def body(self) -> str:
         """The text without a byte-order mark."""
-        return self.text.lstrip("﻿")
+        return self.text.lstrip("\ufeff")
+
+    @cached_property
+    def head(self) -> str:
+        """The first 64 KB as text (enough to identify any text format)."""
+        return self.raw[:HEAD_BYTES].decode("utf-8", errors="replace").lstrip("\ufeff")
 
     @property
     def suffix(self) -> str:
@@ -48,7 +73,7 @@ class Source:
     @cached_property
     def delimiter(self) -> str:
         """The CSV delimiter of the first line: comma, semicolon or tab."""
-        first = self.body.split("\n", 1)[0]
+        first = self.head.split("\n", 1)[0]
         counts = {d: first.count(d) for d in (",", ";", "\t")}
         best = max(counts, key=counts.get)
         return best if counts[best] else ","
@@ -57,7 +82,9 @@ class Source:
     def csv_header(self) -> list[str]:
         """The cells of the first line read as CSV, stripped; [] when empty or unreadable."""
         try:
-            row = next(csv.reader(io.StringIO(self.body), delimiter=self.delimiter), [])
+            if self.is_binary:
+                return []
+            row = next(csv.reader(io.StringIO(self.head), delimiter=self.delimiter), [])
         except csv.Error:
             return []
         return [cell.strip() for cell in row]

@@ -48,7 +48,8 @@ export async function fetchMissionData(missionId, options) {
   const [footprints, heatmap, mosaic] = await Promise.all([
     readJson(footprintsResponse, 'Failed to load footprints'),
     readJson(heatmapResponse, 'Failed to load heatmap'),
-    readJson(mosaicResponse, 'Failed to load mosaic metadata'),
+    // Mosaic metadata is secondary: without it the path and footprints still show.
+    readJson(mosaicResponse, 'Failed to load mosaic metadata').catch(() => null),
   ]);
 
   return { footprints, heatmap, mosaic };

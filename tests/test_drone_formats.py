@@ -155,5 +155,5 @@ def test_bad_profile_is_a_client_error(client):
 
 def test_formats_endpoint_lists_adapters(client):
     data = client.get("/formats").json()
-    assert {f["id"] for f in data["telemetry"]} == {"native_csv", "dji_srt", "mapped_csv"}
+    assert {f["id"] for f in data["telemetry"]} == {"native_csv", "dji_srt", "ardupilot_tlog", "ardupilot_bin", "mapped_csv"}
     assert {"id": "latitude", "required": True} in data["mapping_fields"]

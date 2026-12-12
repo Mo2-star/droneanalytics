@@ -15,6 +15,8 @@ from backend.state import _missions
 
 _parse_csv = parse_native_csv
 
+MIN_FOOTPRINT_ALT_M = 1.0
+
 
 def _load_default() -> None:
     """Load the bundled CSV on startup if present."""
@@ -27,10 +29,11 @@ def _row_to_footprint(row: dict) -> Optional[dict]:
     try:
         lat = float(row["Latitude"])
         lon = float(row["Longitude"])
-        alt = float(row["Altitude_m"])
+        recorded_alt = float(row["Altitude_m"])
         heading = float(row.get("Heading", row.get("heading", 0.0)) or 0.0)
-        if alt <= 0:
-            alt = 1.0
+        # Flight logs start and end on the ground (0.01 m): a footprint that small rounds
+        # to zero width and breaks the mosaic's pixel size, so compute it from at least 1 m.
+        alt = max(recorded_alt, MIN_FOOTPRINT_ALT_M)
 
         telemetry = DroneTelemetry(
             position=GPSCoordinate(lat=lat, lon=lon, alt=alt),
@@ -54,7 +57,7 @@ def _row_to_footprint(row: dict) -> Optional[dict]:
             "width_m":  round(result.ground_width_m, 1),
             "height_m": round(result.ground_height_m, 1),
             **view,
-            "altitude_m": alt,
+            "altitude_m": recorded_alt if recorded_alt > 0 else MIN_FOOTPRINT_ALT_M,
             "timestamp":  row.get("Timestamp", ""),
             "mission_type": row.get("Mission_Type", ""),
             "battery_pct":  row.get("Battery_pct", ""),

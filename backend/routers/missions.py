@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from fastapi import File
 from fastapi import HTTPException
 from fastapi import UploadFile
+from fastapi.concurrency import run_in_threadpool
 from models import GPSCoordinate
 import csv
 import math
@@ -303,10 +304,11 @@ async def _parse_upload(file: UploadFile) -> tuple[dict[str, list[dict]], int, s
     """Read and parse one telemetry upload. Returns (missions, raw byte count, format id)."""
     raw = await file.read(MAX_CSV_UPLOAD_BYTES + 1)
     if len(raw) > MAX_CSV_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large (max 50 MB).")
-    content = raw.decode("utf-8", errors="replace")
+        raise HTTPException(status_code=413, detail=f"File too large (max {MAX_CSV_UPLOAD_BYTES // (1024 * 1024)} MB).")
     try:
-        parsed, format_id = parse_telemetry(file.filename or "", content, _format_profiles.all())
+        # Binary flight logs take a while to read; keep the server responsive meanwhile.
+        parsed, format_id = await run_in_threadpool(
+            parse_telemetry, file.filename or "", raw, _format_profiles.all())
     except NeedsMapping as exc:
         # The client shows a column-mapping form, saves it with POST /formats/profiles and retries.
         raise HTTPException(status_code=400, detail=exc.payload) from exc

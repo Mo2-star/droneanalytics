@@ -11,12 +11,15 @@ from __future__ import annotations
 from typing import Sequence
 
 from drone_formats.base import MissionRows, Source, TelemetryFormat, UnknownFormat
+from drone_formats.ardupilot import ArduPilotDataflash, ArduPilotTlog
 from drone_formats.dji_srt import DjiSrt
 from drone_formats.mapped_csv import MappedCsv
 from drone_formats.native_csv import NativeCsv
 
 # Add new formats here.  Order only breaks ties between equal scores.
-TELEMETRY_FORMATS: list[TelemetryFormat] = [NativeCsv(), DjiSrt(), MappedCsv()]
+TELEMETRY_FORMATS: list[TelemetryFormat] = [
+    NativeCsv(), DjiSrt(), ArduPilotTlog(), ArduPilotDataflash(), MappedCsv(),
+]
 
 
 def detect_format(source: Source) -> TelemetryFormat | None:
@@ -28,12 +31,12 @@ def detect_format(source: Source) -> TelemetryFormat | None:
     return best
 
 
-def parse_telemetry(filename: str, text: str, profiles: Sequence[dict] = ()) -> tuple[MissionRows, str]:
+def parse_telemetry(filename: str, data: bytes | str, profiles: Sequence[dict] = ()) -> tuple[MissionRows, str]:
     """Parse one telemetry file. Returns (missions, id of the format used).
 
     Raises UnknownFormat, NeedsMapping, or ValueError with a message for the user.
     """
-    source = Source(filename=filename or "", text=text, profiles=profiles)
+    source = Source(filename=filename or "", raw=data, profiles=profiles)
     adapter = detect_format(source)
     if adapter is None:
         names = ", ".join(a.label for a in TELEMETRY_FORMATS)
