@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from drone_formats.mapped_csv import validate_profile
+from json_store import read_items, write_items
 
 MAX_PROFILES = 200
 
@@ -52,30 +50,16 @@ class ProfileStore:
         return True
 
     def _load(self) -> list[dict]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return []
-        except (OSError, ValueError):
-            return []   # unreadable file: start empty rather than refusing every upload
         profiles = []
-        for item in data.get("profiles", []) if isinstance(data, dict) else []:
+        for item in read_items(self.path, "profiles"):
             try:
                 validate_profile(item)
             except (ValueError, TypeError, AttributeError):
-                continue
+                continue      # skip a damaged entry rather than refusing every upload
             if isinstance(item.get("id"), str):
                 profiles.append(item)
         return profiles
 
     def _save(self, profiles: list[dict]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".profiles-", suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump({"version": 1, "profiles": profiles}, fh, ensure_ascii=False, indent=2)
-            os.replace(tmp, self.path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        write_items(self.path, "profiles", profiles)
         self._profiles = profiles

@@ -27,6 +27,7 @@ export default function Sidebar({
   selectedDrone,
   onDroneSelect,
   onAddCustomDrone,
+  onDeleteCustomDrone,
   feasibility,
   isFeasible,
   selectedMission,
@@ -364,12 +365,13 @@ export default function Sidebar({
     }
   }
 
-  const dronesBySeries = (drones ?? []).reduce((acc, d) => {
+  // Built-in drones grouped by series; drones the user added in their own group.
+  const dronesBySeries = (drones ?? []).filter((d) => !d.custom).reduce((acc, d) => {
     (acc[d.series] = acc[d.series] ?? []).push(d);
     return acc;
   }, {});
-  const builtinSeries = Object.keys(dronesBySeries).filter((s) => s !== 'Custom');
-  const customDrones = dronesBySeries.Custom ?? [];
+  const builtinSeries = Object.keys(dronesBySeries);
+  const customDrones = (drones ?? []).filter((d) => d.custom);
 
   const alerts = [];
   fps.forEach((fp, i) => {
@@ -472,14 +474,39 @@ export default function Sidebar({
                 </optgroup>
               ))}
               {customDrones.length > 0 && (
-                <optgroup label={lang === 'he' ? 'מותאם אישית' : 'Custom'}>
+                <optgroup label={lang === 'he' ? 'הרחפנים שלי' : 'My drones'}>
                   {customDrones.map((d) => (
-                    <option key={d.id} value={d.id}>{d.model}</option>
+                    <option key={d.id} value={d.id}>
+                      {d.series && d.series !== 'Custom' ? `${d.model} (${d.series})` : d.model}
+                    </option>
                   ))}
                 </optgroup>
               )}
               <option value="__add_custom__">{t('planAddCustom') || 'Add custom drone'}</option>
             </select>
+            {selectedDrone?.custom && (
+              <button
+                type="button"
+                className="camera-info-link drone-delete"
+                onClick={async () => {
+                  const question = lang === 'he'
+                    ? `למחוק את "${selectedDrone.model}" מהרחפנים שלך?`
+                    : `Delete "${selectedDrone.model}" from your drones?`;
+                  if (!window.confirm(question)) return;
+                  try {
+                    setCustomError('');
+                    await onDeleteCustomDrone?.(selectedDrone.id);
+                  } catch (err) {
+                    setCustomError(err.message);
+                  }
+                }}
+              >
+                {lang === 'he' ? 'מחיקת הרחפן' : 'Delete this drone'}
+              </button>
+            )}
+            {customError && !showCustomForm && (
+              <p role="alert" style={{ color: '#f87171', fontSize: '11px', margin: '4px 0' }}>{customError}</p>
+            )}
           </div>
 
           {showCustomForm && (

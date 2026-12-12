@@ -11,13 +11,12 @@ built-in one.
 
 from __future__ import annotations
 
-import json
 import math
-import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Optional
+
+from json_store import read_items, write_items
 
 BUILTIN_PATH = Path(__file__).resolve().parent / "cameras.json"
 MAX_CUSTOM_CAMERAS = 200
@@ -73,13 +72,9 @@ def validate_camera(entry: dict) -> dict:
     }
 
 
-def _read_entries(path: Path) -> list[dict]:
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+def _read_entries(path: Optional[Path]) -> list[dict]:
     entries = []
-    for item in data.get("cameras", []) if isinstance(data, dict) else []:
+    for item in read_items(path, "cameras"):
         try:
             entries.append(validate_camera(item))
         except (ValueError, TypeError, AttributeError):
@@ -102,7 +97,7 @@ class CameraCatalog:
 
     def custom(self) -> list[dict]:
         if self._custom is None:
-            self._custom = _read_entries(self.custom_path) if self.custom_path else []
+            self._custom = _read_entries(self.custom_path)
         return list(self._custom)
 
     def all(self) -> list[dict]:
@@ -146,16 +141,7 @@ class CameraCatalog:
         return gone
 
     def _save(self, cameras: list[dict]) -> None:
-        path = self.custom_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".cameras-", suffix=".json")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump({"version": 1, "cameras": cameras}, fh, ensure_ascii=False, indent=2)
-            os.replace(tmp, path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        write_items(self.custom_path, "cameras", cameras)
         self._custom = cameras
 
 

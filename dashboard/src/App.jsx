@@ -8,6 +8,7 @@ import { useTheme } from './hooks/useTheme';
 import {
   addCamera,
   createCustomDrone,
+  deleteCustomDrone,
   fetchDrones,
   fetchImageFootprints,
   fetchImageMissions,
@@ -456,6 +457,13 @@ export default function App() {
     }
   }, [draftMission]);
 
+  const handleDeleteCustomDrone = useCallback(async (droneId) => {
+    const data = await deleteCustomDrone(droneId);
+    setDrones(data.drones);
+    setSelectedDrone(null);
+    setFeasibility(null);
+  }, []);
+
   const handlePolygonDrawn = useCallback(async (polygonPoints) => {
     if (!polygonPoints) {
       setSavedMission(null);
@@ -600,6 +608,7 @@ export default function App() {
           selectedDrone={selectedDrone}
           onDroneSelect={handleDroneSelect}
           onAddCustomDrone={handleAddCustomDrone}
+          onDeleteCustomDrone={handleDeleteCustomDrone}
           feasibility={feasibility}
           isFeasible={isFeasible}
           selectedMission={selectedMission}

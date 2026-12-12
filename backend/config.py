@@ -49,6 +49,9 @@ FORMAT_PROFILES_PATH = DATA_DIR / "format_profiles.json"
 # Cameras the user adds from the dashboard (camera_catalog.py); built-ins are in cameras.json
 CAMERAS_CUSTOM_PATH = DATA_DIR / "cameras_custom.json"
 
+# Drones the user adds for mission planning (drone_catalog.py); built-ins are in drones.json
+DRONES_CUSTOM_PATH = DATA_DIR / "drones_custom.json"
+
 
 # Serve static files (dist/)
 DIST_DIR = BASE_DIR / "dist"

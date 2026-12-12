@@ -205,6 +205,11 @@ export async function createCustomDrone(formData) {
   return readJson(response, 'Failed to add drone');
 }
 
+export async function deleteCustomDrone(droneId) {
+  const response = await fetch(`/drones/${encodeURIComponent(droneId)}`, { method: 'DELETE' });
+  return readJson(response, 'Failed to delete drone');
+}
+
 export async function planMission(area) {
   const response = await fetch('/plan_mission', {
     method: 'POST',
