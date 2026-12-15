@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ColumnMappingDialog from './components/ColumnMappingDialog';
+import FormatPrompt from './components/FormatPrompt';
 import Header from './components/Header';
 import MapContainer from './components/MapContainer';
 import Sidebar from './components/Sidebar/Sidebar';
@@ -9,6 +10,8 @@ import {
   addCamera,
   createCustomDrone,
   deleteCustomDrone,
+  deleteFormatProfile,
+  fetchFormats,
   fetchDrones,
   fetchImageFootprints,
   fetchImageMissions,
@@ -16,6 +19,7 @@ import {
   fetchMissionData,
   fetchMissions,
   fetchTask4Reference,
+  inspectFormat,
   planMission,
   runRenderJob,
   saveFormatProfile,
@@ -65,7 +69,10 @@ export default function App() {
   const [task4ReferencePreviewUrl, setTask4ReferencePreviewUrl] = useState('');
   const [mapFocusPoint, setMapFocusPoint] = useState(null);
 
-  const [mappingRequest, setMappingRequest] = useState(null);
+  // Creating or redefining a telemetry format: a question first ("ask"), then the column form ("map").
+  const [formatFlow, setFormatFlow] = useState(null);
+  const [formats, setFormats] = useState({ builtin: [], profiles: [] });
+  const [formatStatus, setFormatStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [activeWaypoint, setActiveWaypoint] = useState(-1);
@@ -155,6 +162,7 @@ export default function App() {
       }
 
       if (controller.signal.aborted) return;
+      fetchFormats().then(setFormats).catch(() => {});
       await refreshImageMissions({ retries: 20, delayMs: 1000 });
       if (controller.signal.aborted) return;
       await loadTask4ReferenceData();
@@ -420,8 +428,8 @@ export default function App() {
       setMissionRevision((revision) => revision + 1);
     } catch (error) {
       if (error.detail?.code === 'needs_mapping') {
-        // Unknown CSV log: ask for the columns once, then upload the same files again.
-        setMappingRequest({ files: file, detail: error.detail });
+        // Unknown CSV log: offer to create a format for it, then upload the same files again.
+        setFormatFlow({ step: 'ask', reason: 'unknown', filename: error.detail.filename, detail: error.detail, files: file });
         setUploadStatus(t('uploadNeedsMapping'));
       } else {
         setUploadStatus(`${t('uploadFail')}: ${error.message}`);
@@ -431,11 +439,58 @@ export default function App() {
     }
   }
 
+  async function refreshFormats() {
+    try { setFormats(await fetchFormats()); } catch { /* the list stays as it was */ }
+  }
+
   async function handleMappingSave(profile) {
-    await saveFormatProfile(profile);
-    const { files } = mappingRequest;
-    setMappingRequest(null);
-    await handleUpload(files);
+    const { files, replaces } = formatFlow;
+    const saved = await saveFormatProfile(replaces ? { ...profile, replaces } : profile);
+    setFormatFlow(null);
+    await refreshFormats();
+    if (files) {
+      await handleUpload(files);
+    } else {
+      setFormatStatus(`${lang === 'he' ? 'הפורמט נשמר' : 'Format saved'}: ${saved.profile?.name ?? profile.name}`);
+    }
+  }
+
+  function handleFormatConfirm() {
+    const { reason, detail, files, profile } = formatFlow;
+    setFormatFlow(reason === 'saved'
+      ? { step: 'map', mode: 'redefine', detail, replaces: profile.id, name: profile.name }
+      : { step: 'map', mode: files ? 'upload' : 'define', detail, files });
+  }
+
+  function handleFormatCancel() {
+    if (formatFlow?.files) setUploadStatus('');
+    setFormatFlow(null);
+  }
+
+  async function handleAddFormat(file) {
+    setFormatStatus('');
+    try {
+      const result = await inspectFormat(file);
+      if (result.status === 'new') {
+        // The user asked to add a format, so go straight to the columns.
+        setFormatFlow({ step: 'map', mode: 'define', detail: result.mapping });
+      } else {
+        setFormatFlow({ step: 'ask', reason: result.status, filename: result.filename,
+          profile: result.profile, format: result.format, detail: result.mapping });
+      }
+    } catch (error) {
+      setFormatStatus(error.message);
+    }
+  }
+
+  async function handleDeleteFormat(profileId) {
+    try {
+      await deleteFormatProfile(profileId);
+      await refreshFormats();
+      setFormatStatus('');
+    } catch (error) {
+      setFormatStatus(error.message);
+    }
   }
 
   const handleDroneSelect = useCallback((droneId) => {
@@ -564,13 +619,24 @@ export default function App() {
         uploadStatus={uploadStatus}
       />
 
-      {mappingRequest && (
-        <ColumnMappingDialog
-          key={mappingRequest.detail.filename}
-          request={mappingRequest.detail}
+      {formatFlow?.step === 'ask' && (
+        <FormatPrompt
+          prompt={formatFlow}
           lang={lang}
+          onConfirm={['unknown', 'saved'].includes(formatFlow.reason) ? handleFormatConfirm : undefined}
+          onCancel={handleFormatCancel}
+        />
+      )}
+
+      {formatFlow?.step === 'map' && (
+        <ColumnMappingDialog
+          key={formatFlow.detail.filename}
+          request={formatFlow.detail}
+          lang={lang}
+          mode={formatFlow.mode}
+          initialName={formatFlow.name}
           onSave={handleMappingSave}
-          onCancel={() => { setMappingRequest(null); setUploadStatus(''); }}
+          onCancel={handleFormatCancel}
         />
       )}
 
@@ -580,6 +646,10 @@ export default function App() {
           onTelemetrySelect={setSelectedMission}
           onTelemetryUpload={handleUpload}
           telemetryStatus={uploadStatus}
+          formats={formats}
+          formatStatus={formatStatus}
+          onAddFormat={handleAddFormat}
+          onDeleteFormat={handleDeleteFormat}
           onTelemetryDelete={async (id) => {
             try {
               const response = await fetch(`/upload/${encodeURIComponent(id)}`, { method: "DELETE" });

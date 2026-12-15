@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import TelemetryFiles from './TelemetryFiles';
+import TelemetryFormats from './TelemetryFormats';
 import CameraInfo from './CameraInfo';
 import LivePanel from './LivePanel';
 import GsdCalculator from './GsdCalculator';
@@ -9,6 +10,7 @@ import { runRenderJob } from '../../services/api';
 
 export default function Sidebar({
   telemetryMissions = [], onTelemetrySelect, onTelemetryUpload, telemetryStatus, onTelemetryDelete,
+  formats, formatStatus, onAddFormat, onDeleteFormat,
   fpData,
   hmData,
   layers,
@@ -1171,6 +1173,8 @@ export default function Sidebar({
           })}
         </div>
       </div>
+
+      <TelemetryFormats formats={formats} lang={lang} onAdd={onAddFormat} onDelete={onDeleteFormat} status={formatStatus} />
 
       {isImagePreviewModalOpen && imagePreviewUrl && (
         <div className="image-preview-modal" onClick={() => setIsImagePreviewModalOpen(false)}>

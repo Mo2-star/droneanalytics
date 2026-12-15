@@ -1057,7 +1057,8 @@ html[dir="rtl"] .leaflet-popup-content { direction: rtl; text-align: right; }
 
 /* Telemetry file management: keep the existing panel physically left. */
 .main { direction: ltr; }
-.telemetry-files .upload-btn { width: 100%; }
+.telemetry-files .upload-btn,
+.telemetry-formats .upload-btn { width: 100%; justify-content: center; }
 .telemetry-drop { border: 1px dashed var(--border); border-radius: 8px; padding: 12px; margin: 10px 0; text-align: center; color: var(--muted); font-size: 12px; }
 .telemetry-group { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-top: 8px; }
 .telemetry-file-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1121,3 +1122,57 @@ html[dir="rtl"] .leaflet-popup-content { direction: rtl; text-align: right; }
 .live-progress-box.live-done { border-color: var(--green); color: var(--green); }
 .live-progress-box.live-warn { border-color: #f59e0b; color: #f59e0b; }
 .live-progress { width: 100%; height: 8px; accent-color: var(--green); }
+
+.format-prompt-card {
+  width: min(92vw, 440px);
+  height: auto;
+  gap: 12px;
+}
+
+.format-prompt-card h3 { margin: 0; }
+
+.format-prompt-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.format-prompt-actions .upload-btn { width: auto; margin: 0; }
+
+.telemetry-formats-note {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.telemetry-formats-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.telemetry-formats-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: 13px;
+}
+
+.telemetry-formats-list button {
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.telemetry-formats-list button:hover { color: #f87171; }
