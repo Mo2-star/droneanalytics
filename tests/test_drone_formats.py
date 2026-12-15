@@ -157,3 +157,48 @@ def test_formats_endpoint_lists_adapters(client):
     data = client.get("/formats").json()
     assert {f["id"] for f in data["telemetry"]} == {"native_csv", "dji_srt", "ardupilot_tlog", "ardupilot_bin", "mapped_csv"}
     assert {"id": "latitude", "required": True} in data["mapping_fields"]
+
+
+def _inspect(client, name, text):
+    response = client.post("/formats/inspect", files={"file": (name, text.encode() if isinstance(text, str) else text)})
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_inspect_says_new_then_saved_and_can_redefine(client):
+    new = _inspect(client, "airdata.csv", AIRDATA)
+    assert new["status"] == "new"
+    assert new["mapping"]["suggestion"]["altitude_unit"] == "ft"
+    assert "AIRDATA" not in api._missions          # inspecting never loads the file
+
+    mapping = new["mapping"]
+    first = client.post("/formats/profiles", json={
+        "name": "AirData", "headers": mapping["headers"], **mapping["suggestion"]}).json()["profile"]
+
+    again = _inspect(client, "other_flight.csv", AIRDATA)
+    assert again["status"] == "saved"
+    assert again["profile"]["id"] == first["id"]
+    # The form is prefilled with what was saved, not with a fresh guess.
+    assert again["mapping"]["suggestion"]["mapping"] == first["mapping"]
+
+    # Redefining replaces the old profile instead of adding a second one.
+    redefined = client.post("/formats/profiles", json={
+        "name": "AirData v2", "headers": mapping["headers"] + ["extra"],
+        "mapping": first["mapping"], "altitude_unit": "ft", "replaces": first["id"]})
+    assert redefined.status_code == 200
+    names = [p["name"] for p in client.get("/formats/profiles").json()["profiles"]]
+    assert names == ["AirData v2"]
+
+
+@pytest.mark.parametrize("name,text,label", [
+    ("m.csv", NATIVE, "native_csv"),
+    ("clip.txt", SRT, "dji_srt"),
+])
+def test_inspect_recognises_builtin_formats(client, name, text, label):
+    result = _inspect(client, name, text)
+    assert result["status"] == "builtin"
+    assert result["format"]["id"] == label
+
+
+def test_inspect_rejects_what_cannot_be_mapped(client):
+    assert _inspect(client, "notes.txt", "just some text\nnothing tabular\n")["status"] == "unsupported"

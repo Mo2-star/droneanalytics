@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-const api = vi.hoisted(() => Object.fromEntries(`createCustomDrone fetchDrones fetchImageMissions fetchImageMosaic fetchMissionData fetchMissions fetchTask4Reference planMission recommendFlightParams projectGpsToPixel projectPixelToGps uploadTask4Reference uploadImageMissionFiles uploadMissionCsv saveFormatProfile`.split(' ').map(name => [name, vi.fn()])));
+const api = vi.hoisted(() => Object.fromEntries(`createCustomDrone fetchDrones fetchImageMissions fetchImageMosaic fetchMissionData fetchMissions fetchTask4Reference planMission recommendFlightParams projectGpsToPixel projectPixelToGps uploadTask4Reference uploadImageMissionFiles uploadMissionCsv saveFormatProfile fetchFormats inspectFormat deleteFormatProfile`.split(' ').map(name => [name, vi.fn()])));
 vi.mock('../../dashboard/src/services/api', () => api);
 vi.mock('../../dashboard/src/components/Header', () => ({ default: (props) => <div>
   <select id="missions" value={props.selectedMission} onChange={event => props.onMissionChange(event.target.value)}>
@@ -10,7 +10,10 @@ vi.mock('../../dashboard/src/components/Header', () => ({ default: (props) => <d
   </select>
   <button id="upload" onClick={() => props.onUpload(new File(['csv'], 'mission.csv'))}>Upload</button>
 </div> }));
-vi.mock('../../dashboard/src/components/Sidebar/Sidebar', () => ({ default: () => null }));
+vi.mock('../../dashboard/src/components/Sidebar/Sidebar', () => ({ default: (props) => <div>
+  <button id="add-format" onClick={() => props.onAddFormat(new File(['x'], 'sample.csv'))} />
+  <output id="format-status">{props.formatStatus}</output>
+</div> }));
 vi.mock('../../dashboard/src/components/MapContainer', () => ({ default: ({ fpData }) => <output id="map-data">{fpData?.mission_id}:{fpData?.count}</output> }));
 vi.mock('../../dashboard/src/hooks/useLanguage', () => {
   const t = key => key;
@@ -30,6 +33,7 @@ beforeEach(() => {
   api.fetchTask4Reference.mockResolvedValue(null);
   api.fetchMissionData.mockResolvedValue(response('M1', 1));
   api.uploadMissionCsv.mockResolvedValue({ total_rows: 2 });
+  api.fetchFormats.mockResolvedValue({ builtin: [], profiles: [] });
   container = document.createElement('div'); document.body.append(container);
   root = createRoot(container);
 });
@@ -71,28 +75,34 @@ test('initial mission data loads when the backend starts after the frontend', as
   expect(container.querySelector('#map-data').textContent).toBe('M1:1');
 });
 
-test('an unknown CSV log asks for its columns, saves the mapping and uploads again', async () => {
-  const detail = {
+const detail = {
     code: 'needs_mapping', message: 'unknown columns', filename: 'mission.csv',
     headers: ['lat', 'lng', 'height(feet)', 'note'],
     suggestion: { mapping: { latitude: 'lat', longitude: 'lng' }, altitude_unit: 'ft' },
     sample_rows: [['32.1', '34.8', '164', 'x']],
     fields: [{ id: 'latitude', required: true }, { id: 'longitude', required: true }, { id: 'altitude', required: true }, { id: 'heading', required: false }],
-  };
+};
+const dialog = () => container.querySelector('[role="dialog"]');
+const buttonNamed = text => [...dialog().querySelectorAll('button')].find(b => b.textContent === text);
+
+test('an unknown CSV log offers a new format, then asks for its columns, saves and uploads again', async () => {
   api.uploadMissionCsv.mockRejectedValueOnce(Object.assign(new Error('unknown columns'), { detail }))
     .mockResolvedValueOnce({ total_rows: 1 });
   api.saveFormatProfile.mockResolvedValue({ profile: {} });
   await act(async () => root.render(<App />));
   await act(async () => container.querySelector('#upload').click());
 
-  const dialog = container.querySelector('[role="dialog"]');
-  expect(dialog).not.toBeNull();
-  const submit = dialog.querySelector('button[type="submit"]');
+  expect(dialog().textContent).toContain('Unknown format');
+  expect(dialog().textContent).toContain('mission.csv');
+  await act(async () => buttonNamed('Create format').click());
+
+  const form = dialog();
+  const submit = form.querySelector('button[type="submit"]');
   expect(submit.disabled).toBe(true);                       // altitude is still unmapped
-  expect(dialog.querySelector('tbody').textContent).toContain('34.8');
+  expect(form.querySelector('tbody').textContent).toContain('34.8');
 
   await act(async () => {
-    const select = dialog.querySelector('select[aria-label="altitude"]');
+    const select = form.querySelector('select[aria-label="altitude"]');
     select.value = 'height(feet)'; select.dispatchEvent(new Event('change', { bubbles: true }));
   });
   expect(submit.disabled).toBe(false);
@@ -104,7 +114,58 @@ test('an unknown CSV log asks for its columns, saves the mapping and uploads aga
   });
   expect(api.uploadMissionCsv).toHaveBeenCalledTimes(2);
   expect(api.uploadMissionCsv.mock.calls[1][0]).toBe(api.uploadMissionCsv.mock.calls[0][0]);
-  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(dialog()).toBeNull();
+});
+
+test('declining to create a format leaves the file unloaded', async () => {
+  api.uploadMissionCsv.mockRejectedValueOnce(Object.assign(new Error('unknown columns'), { detail }));
+  await act(async () => root.render(<App />));
+  await act(async () => container.querySelector('#upload').click());
+  await act(async () => buttonNamed('Cancel').click());
+  expect(dialog()).toBeNull();
+  expect(api.uploadMissionCsv).toHaveBeenCalledTimes(1);
+  expect(api.saveFormatProfile).not.toHaveBeenCalled();
+});
+
+test('adding a new format from a sample goes straight to the columns and only saves', async () => {
+  const mapping = { ...detail, suggestion: { mapping: { latitude: 'lat', longitude: 'lng', altitude: 'height(feet)' }, altitude_unit: 'ft' } };
+  api.inspectFormat.mockResolvedValue({ status: 'new', filename: 'mission.csv', mapping });
+  api.saveFormatProfile.mockResolvedValue({ profile: { name: 'mission' } });
+  await act(async () => root.render(<App />));
+  await act(async () => container.querySelector('#add-format').click());
+
+  expect(dialog().textContent).toContain('New format');
+  await act(async () => dialog().querySelector('button[type="submit"]').click());
+  expect(api.saveFormatProfile).toHaveBeenCalledTimes(1);
+  expect(api.uploadMissionCsv).not.toHaveBeenCalled();
+  expect(api.fetchFormats).toHaveBeenCalledTimes(2);          // the list is refreshed
+  expect(container.querySelector('#format-status').textContent).toBe('Format saved: mission');
+});
+
+test('a format that already exists asks before setting it up again, and replaces it', async () => {
+  const profile = { id: 'p1', name: 'AirData', mapping: { latitude: 'lat', longitude: 'lng', altitude: 'height(feet)' } };
+  api.inspectFormat.mockResolvedValue({ status: 'saved', filename: 'mission.csv', profile,
+    mapping: { ...detail, suggestion: { mapping: profile.mapping, altitude_unit: 'ft' } } });
+  api.saveFormatProfile.mockResolvedValue({ profile });
+  await act(async () => root.render(<App />));
+  await act(async () => container.querySelector('#add-format').click());
+
+  expect(dialog().textContent).toContain('Format already exists');
+  expect(dialog().textContent).toContain('AirData');
+  await act(async () => buttonNamed('Set up again').click());
+  expect(dialog().querySelector('input').value).toBe('AirData');
+  await act(async () => dialog().querySelector('button[type="submit"]').click());
+  expect(api.saveFormatProfile.mock.calls[0][0]).toMatchObject({ name: 'AirData', replaces: 'p1' });
+});
+
+test('a built-in format is reported as existing with nothing to add', async () => {
+  api.inspectFormat.mockResolvedValue({ status: 'builtin', filename: 'flight.tlog', format: { id: 'ardupilot_tlog', label: 'ArduPilot telemetry log (.tlog)' } });
+  await act(async () => root.render(<App />));
+  await act(async () => container.querySelector('#add-format').click());
+  expect(dialog().textContent).toContain('ArduPilot telemetry log');
+  expect(buttonNamed('Set up again')).toBeUndefined();
+  await act(async () => buttonNamed('Close').click());
+  expect(dialog()).toBeNull();
 });
 
 test('a successful upload selects the first uploaded mission', async () => {

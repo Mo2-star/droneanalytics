@@ -187,6 +187,27 @@ export async function saveFormatProfile(profile) {
   return readJson(response, 'Failed to save the column mapping');
 }
 
+export async function fetchFormats() {
+  const [formats, profiles] = await Promise.all([
+    fetch('/formats').then(response => readJson(response, 'Failed to load formats')),
+    fetch('/formats/profiles').then(response => readJson(response, 'Failed to load saved formats')),
+  ]);
+  return { builtin: formats.telemetry ?? [], profiles: profiles.profiles ?? [] };
+}
+
+/** Ask whether a sample file's format is new, already saved, built in, or unsupported. */
+export async function inspectFormat(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await fetch('/formats/inspect', { method: 'POST', body: formData });
+  return readJson(response, 'Failed to read the sample file');
+}
+
+export async function deleteFormatProfile(profileId) {
+  const response = await fetch(`/formats/profiles/${encodeURIComponent(profileId)}`, { method: 'DELETE' });
+  return readJson(response, 'Failed to delete the format');
+}
+
 export async function addCamera(camera) {
   const response = await fetch('/cameras', {
     method: 'POST',
