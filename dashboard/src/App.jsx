@@ -70,7 +70,7 @@ export default function App() {
   const [uploadStatus, setUploadStatus] = useState('');
   const [activeWaypoint, setActiveWaypoint] = useState(-1);
   const [layers, setLayers] = useState(DEFAULT_LAYER_VISIBILITY);
-  const [mapStyle, setMapStyle] = useState('dark');
+  const [mapStyle, setMapStyle] = useState('demo');
 
   const [savedMission, setSavedMission] = useState(null);
   const [draftMission, setDraftMission] = useState(null);
@@ -659,3 +659,4 @@ export default function App() {
     </>
   );
 }
+// DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

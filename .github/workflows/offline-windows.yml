@@ -1,0 +1,51 @@
+name: Windows Offline Installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/offline-edition]
+    paths:
+      - 'backend/**'
+      - 'dashboard/**'
+      - 'tools/generate_demo_map.py'
+      - 'installer/**'
+      - 'DroneOversight.spec'
+      - 'BUILD_OFFLINE_INSTALLER.bat'
+      - 'package*'
+      - 'requirements.txt'
+      - '.github/workflows/offline-windows.yml'
+permissions:
+  contents: read
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+      - name: Build Offline installer
+        shell: cmd
+        run: call BUILD_OFFLINE_INSTALLER.bat
+      - name: Offline backend smoke tests
+        shell: cmd
+        run: .venv-offline\Scripts\python.exe -m pytest -q tests\test_offline_maps.py
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          if (!(Test-Path release/DroneAnalytics_Setup.exe)) { throw 'Installer missing' }
+          Get-Item release/DroneAnalytics_Setup.exe | Select-Object FullName,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DroneAnalytics-Offline-Windows-Setup
+          path: release/DroneAnalytics_Setup.exe
+          if-no-files-found: error
+          retention-days: 30

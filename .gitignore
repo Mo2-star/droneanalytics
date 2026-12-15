@@ -64,3 +64,11 @@ live_logs/
 /format_profiles.json
 /cameras_custom.json
 /drones_custom.json
+
+# Offline map packages: not appropriate for source Git history
+/maps/*.mbtiles
+/maps/*.pmtiles
+/maps/*.tif
+/maps/*.tiff
+.venv-offline/
+# DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

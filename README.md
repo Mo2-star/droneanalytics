@@ -237,3 +237,14 @@ npm test
 - `build/`, `dist/`, `release/`, `node_modules/`, credentials and local planning documents are excluded by `.gitignore`. Keep the `.spec`, lockfile, source, tests, and sample CSVs in Git. Distribute executables separately as GitHub Release assets.
 - The SEKI image dataset is spatially split into separate capture groups. A grouped preview is the correct expected visualization.
 - `refine=true` on Task 3 preview routes is experimental and is not the supported delivery path.
+
+
+## Offline Windows installer and local maps
+
+See [OFFLINE_README.md](OFFLINE_README.md) for the offline workflow and warnings.
+Build on a Windows PC with `BUILD_OFFLINE_INSTALLER.bat` or run the
+**Windows Offline Installer** workflow in GitHub Actions. The output is
+`release/DroneAnalytics_Setup.exe` (available as a workflow artifact on CI).
+The bundled example is a **coordinate grid only**; for real geographic
+maps install your own licensed raster MBTiles packages under `maps/`.
+The offline map server only reads local files and never requests remote tiles.
