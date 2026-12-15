@@ -20,12 +20,14 @@ function defaultName(filename) {
 /**
  * Asks which column of an unknown CSV flight log holds which value.
  * `request` is the server's needs_mapping payload; onSave receives the profile to store.
+ * mode: "upload" (save, then load the file), "define" (a new format from a sample file)
+ * or "redefine" (change a saved format; `initialName` is its current name).
  */
-export default function ColumnMappingDialog({ request, lang, onSave, onCancel }) {
+export default function ColumnMappingDialog({ request, lang, onSave, onCancel, mode = 'upload', initialName }) {
   const he = lang === 'he';
   const [mapping, setMapping] = useState(() => ({ ...(request.suggestion?.mapping ?? {}) }));
   const [unit, setUnit] = useState(request.suggestion?.altitude_unit ?? 'm');
-  const [name, setName] = useState(() => defaultName(request.filename));
+  const [name, setName] = useState(() => initialName || defaultName(request.filename));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -51,13 +53,15 @@ export default function ColumnMappingDialog({ request, lang, onSave, onCancel })
   return <div className="image-preview-modal" role="dialog" aria-modal="true" aria-labelledby="column-mapping-title">
     <form className="image-preview-modal-card column-mapping-card" onSubmit={save}>
       <div className="image-preview-modal-head">
-        <h3 id="column-mapping-title">{he ? 'פורמט חדש – מיפוי עמודות' : 'New format – map the columns'}</h3>
+        <h3 id="column-mapping-title">{mode === 'redefine'
+          ? (he ? 'הגדרת הפורמט מחדש' : 'Set up the format again')
+          : (he ? 'פורמט חדש – מיפוי עמודות' : 'New format – map the columns')}</h3>
         <button type="button" className="image-preview-modal-close" onClick={onCancel}>{he ? 'ביטול' : 'Cancel'}</button>
       </div>
       <p className="column-mapping-hint">
         {he
-          ? <>הקובץ <strong>{request.filename}</strong> בפורמט שעוד לא מוכר. בחרו איזו עמודה מכילה כל ערך. המיפוי יישמר, וקבצים עם אותן עמודות ייקלטו מעכשיו אוטומטית.</>
-          : <><strong>{request.filename}</strong> is in a format we don’t know yet. Choose which column holds each value. The mapping is saved, so files with the same columns load automatically from now on.</>}
+          ? <>בחרו איזו עמודה בקובץ <bdi><strong>{request.filename}</strong></bdi> מכילה כל ערך. המיפוי יישמר, וקבצים עם אותן עמודות ייקלטו מעכשיו אוטומטית.</>
+          : <>Choose which column of <bdi><strong>{request.filename}</strong></bdi> holds each value. The mapping is saved, so files with the same columns load automatically from now on.</>}
       </p>
       <div className="column-mapping-body">
         <label className="column-mapping-row">
@@ -89,7 +93,9 @@ export default function ColumnMappingDialog({ request, lang, onSave, onCancel })
       <button type="submit" className="upload-btn" disabled={missing.length > 0 || saving}>
         {missing.length
           ? (he ? 'חסרות עמודות חובה (*)' : 'Required columns missing (*)')
-          : (he ? 'שמירה וטעינה' : 'Save and load')}
+          : mode === 'upload'
+            ? (he ? 'שמירה וטעינה' : 'Save and load')
+            : (he ? 'שמירת הפורמט' : 'Save format')}
       </button>
     </form>
   </div>;

@@ -22,7 +22,9 @@ class ProfileStore:
             self._profiles = self._load()
         return list(self._profiles)
 
-    def add(self, name: str, headers: list[str], mapping: dict, altitude_unit: str = "m") -> dict:
+    def add(self, name: str, headers: list[str], mapping: dict, altitude_unit: str = "m",
+            replaces: str | None = None) -> dict:
+        """Save a profile. ``replaces`` names a saved profile this one redefines."""
         profile = {
             "id": uuid4().hex,
             "name": (name or "").strip() or "Custom format",
@@ -34,7 +36,8 @@ class ProfileStore:
         validate_profile(profile)
         profiles = self.all()
         # A new mapping for the very same columns replaces the old one.
-        profiles = [p for p in profiles if set(p.get("headers", ())) != set(profile["headers"])]
+        profiles = [p for p in profiles
+                    if set(p.get("headers", ())) != set(profile["headers"]) and p["id"] != replaces]
         if len(profiles) >= MAX_PROFILES:
             raise ValueError(f"Too many saved formats (max {MAX_PROFILES}). Delete some first.")
         profiles.append(profile)
