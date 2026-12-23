@@ -230,9 +230,9 @@ npm test
 ## Notes
 
 - The dashboard uses an in-memory backend store. Telemetry uploads are added to the missions already loaded, not swapped for them. When an uploaded Mission_ID is already taken (by the bundled sample or an earlier file), the mission gets a new internal ID and keeps its original name for display; the mission dropdown adds the filename when two missions share a name.
-- A batch of CSV/SRT files is validated as a whole: if any file is invalid, nothing from that batch is added. Limits: 50 MB per file, 50 files and 200 MB per upload, and 500,000 telemetry rows held in memory in total. When the store is full, delete files from the sidebar to make room. Telemetry, custom drones and uploaded mission registrations are reset on restart.
+- A batch of CSV/SRT files is validated as a whole: if any file is invalid, nothing from that batch is added. Limits: 50 MB per file, 50 files and 200 MB per upload, and 500,000 telemetry rows held in memory in total. When the store is full, delete files from the sidebar to make room. In normal development mode, mission state is in memory; the packaged offline edition stores uploaded mission snapshots in the local data directory.
 - `task3_data/` and `task4_data/` are optional local datasets, excluded from Git. Real-data tests skip when their fixtures are absent. No imagery is bundled in a source checkout.
-- Map basemaps need an internet connection. Leaflet styles are bundled locally; dark maps use Stadia Maps, light maps OpenStreetMap, satellite maps Esri and topographic maps OpenTopoMap. Stadia Maps serves localhost without a key but returns 401 on other domains, so a hosted deployment needs a Stadia API key (or a different dark basemap). Changing styles keeps mission overlays and the current view. Run this application on loopback as configured; it has no user authentication.
+- Basemaps use local raster MBTiles only; Layer and flight overlays remain available even if a layer is missing. Open **Maps · Offline** to import and manage packages. Run this application on loopback as configured; it has no user authentication.
 - Image missions and Task 4 references are validated before replacing existing files. An invalid replacement preserves the previous upload.
 - `build/`, `dist/`, `release/`, `node_modules/`, credentials and local planning documents are excluded by `.gitignore`. Keep the `.spec`, lockfile, source, tests, and sample CSVs in Git. Distribute executables separately as GitHub Release assets.
 - The SEKI image dataset is spatially split into separate capture groups. A grouped preview is the correct expected visualization.
@@ -241,10 +241,10 @@ npm test
 
 ## Offline Windows installer and local maps
 
-See [OFFLINE_README.md](OFFLINE_README.md) for the offline workflow and warnings.
+See [OFFLINE_MAPS.md](OFFLINE_MAPS.md) for importing and preparing map packages, and [OFFLINE_README.md](OFFLINE_README.md) for the offline installer workflow and warnings.
 Build on a Windows PC with `BUILD_OFFLINE_INSTALLER.bat` or run the
 **Windows Offline Installer** workflow in GitHub Actions. The output is
 `release/DroneAnalytics_Setup.exe` (available as a workflow artifact on CI).
 The bundled example is a **coordinate grid only**; for real geographic
-maps install your own licensed raster MBTiles packages under `maps/`.
+maps import your own licensed raster MBTiles packages using **Maps · Offline**.
 The offline map server only reads local files and never requests remote tiles.

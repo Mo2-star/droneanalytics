@@ -11,12 +11,15 @@ PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\DroneOversight.exe
 
 [Files]
-Source: "..\release\DroneOversight\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\maps\*.mbtiles"; DestDir: "{app}\maps"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\release\DroneOversight\*"; DestDir: "{app}"; Excludes: "maps\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\release\DroneOversight\maps\*.mbtiles"; DestDir: "{app}\maps"; Flags: onlyifdoesntexist uninsneveruninstall skipifsourcedoesntexist
+
+[Dirs]
+Name: "{app}\maps"; Flags: uninsneveruninstall
 
 [Icons]
-Name: "{group}\DroneAnalytics"; Filename: "{app}\DroneOversight.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\DroneAnalytics"; Filename: "{app}\DroneOversight.exe"; WorkingDir: "{app}"
+Name: "{group}\DroneAnalytics"; Filename: "{app}\DroneOversight.exe"; Parameters: "--offline"; WorkingDir: "{app}"
+Name: "{autodesktop}\DroneAnalytics"; Filename: "{app}\DroneOversight.exe"; Parameters: "--offline"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\DroneOversight.exe"; Description: "Launch DroneAnalytics"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DroneOversight.exe"; Parameters: "--offline"; Description: "Launch DroneAnalytics"; Flags: nowait postinstall skipifsilent

@@ -9,6 +9,7 @@ export default function Header({
   onLangToggle,
   onThemeToggle,
   onMapStyleChange,
+  onOpenMapManager,
   missions,
   selectedMission,
   onMissionChange,
@@ -60,6 +61,10 @@ export default function Header({
           </select>
         </div>
 
+        {onOpenMapManager && <button type="button" className="theme-toggle" onClick={onOpenMapManager}>
+          {lang === 'he' ? 'מפות' : 'Maps'} · Offline
+        </button>}
+
         <div className="upload-zone">
           <button type="button" className="upload-btn" onClick={() => fileRef.current?.click()}>
             {t('btnUpload')}
@@ -89,4 +94,3 @@ export default function Header({
     </header>
   );
 }
-// DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

@@ -1,28 +1,122 @@
-"""Offline map and storage smoke tests; no network calls required."""
-from io import BytesIO
+"""Offline map router smoke/integration tests, using only synthetic raster tiles."""
+import io
+import os
 import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from PIL import Image
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
-from backend.main import app
-from backend.routers import maps
+from backend.routers.maps import router
+from backend.services import offline_maps as maps
+
+HEADERS = {"X-Drone-Map-Action": "1", "Content-Type": "application/octet-stream"}
 
 
-def test_local_tile_and_absence_of_online_fallback(tmp_path, monkeypatch):
-    monkeypatch.setattr(maps, "MAPS_DIR", tmp_path)
-    data = BytesIO()
-    Image.new("RGB", (256, 256), "#eeeeee").save(data, format="PNG")
-    with sqlite3.connect(tmp_path / "demo.mbtiles") as db:
-        db.execute("CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB)")
-        db.execute("INSERT INTO tiles VALUES (2,1,2,?)", (data.getvalue(),))
-    client = TestClient(app)
-    assert client.get("/maps").json()["maps"]["demo"]
-    r = client.get("/tiles/demo/2/1/1")
-    assert r.status_code == 200 and r.content == data.getvalue()
-    assert client.get("/tiles/demo/2/1/2").status_code == 404
-    assert client.get("/tiles/light/2/1/1").status_code == 404
-    assert client.get("/tiles/demo/2/4/1").status_code == 404
+def fixture(path, *, fmt="png", row=2):
+    img = io.BytesIO()
+    Image.new("RGB", (256, 256), (42, 100, 150)).save(img, format="PNG")
+    tile = img.getvalue()
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE metadata (name TEXT, value TEXT);
+            CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB);
+            CREATE UNIQUE INDEX tile_index ON tiles(zoom_level,tile_column,tile_row);
+        """)
+        db.executemany("INSERT INTO metadata VALUES (?,?)", [
+            ("name", "Synthetic tile"), ("format", fmt),
+            ("attribution", "Test only"), ("bounds", "-90,-66,0,0"),
+        ])
+        db.execute("INSERT INTO tiles VALUES (3,2,?,?)", (row, tile))
+    return path.read_bytes(), tile
+
+
+class OfflineMapTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.env = patch.dict(os.environ, {"DRONE_MAPS_DIR": str(self.root / "maps")})
+        self.env.start()
+        app = FastAPI()
+        app.include_router(router)
+        self.client = TestClient(app)
+        self.payload, self.tile = fixture(self.root / "data.mbtiles")
+
+    def tearDown(self):
+        self.client.close()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def upload(self, style="satellite", payload=None):
+        return self.client.put(f"/maps/{style}", content=self.payload if payload is None else payload, headers=HEADERS)
+
+    def test_catalog_and_import(self):
+        self.assertEqual(len(self.client.get("/maps").json()["layers"]), 5)
+        self.assertFalse(any(row["available"] for row in self.client.get("/maps").json()["layers"]))
+        response = self.upload()
+        self.assertEqual(response.status_code, 200, response.text)
+        row = response.json()
+        self.assertEqual(row["filename"], "satellite.mbtiles")
+        self.assertEqual((row["min_zoom"], row["max_zoom"], row["tile_count"]), (3, 3, 1))
+        self.assertTrue(row["available"])
+        # TMS row 2 is XYZ row 5 at z=3.
+        tile = self.client.get("/tiles/satellite/3/2/5")
+        self.assertEqual(tile.status_code, 200)
+        self.assertEqual(tile.content, self.tile)
+        self.assertEqual(tile.headers["content-type"], "image/png")
+        self.assertEqual(self.client.get("/tiles/satellite/3/2/2").status_code, 404)
+
+    def test_invalid_import_preserves_previous(self):
+        self.assertEqual(self.upload().status_code, 200)
+        self.assertEqual(self.upload(payload=b"not a database").status_code, 422)
+        self.assertEqual(self.client.get("/tiles/satellite/3/2/5").content, self.tile)
+        self.assertEqual(list(maps.map_directory().glob("*.upload")), [])
+
+    def test_reject_vector_invalid_coords(self):
+        vector, _ = fixture(self.root / "vector.mbtiles", fmt="pbf")
+        invalid, _ = fixture(self.root / "bad.mbtiles", row=99)
+        self.assertEqual(self.upload(payload=vector).status_code, 422)
+        self.assertEqual(self.upload(payload=invalid).status_code, 422)
+
+    def test_delete_and_refresh(self):
+        for style in maps.MANAGED_STYLES:
+            self.assertEqual(self.upload(style).status_code, 200)
+        self.assertEqual(self.client.delete("/maps/light", headers=HEADERS).status_code, 200)
+        self.assertFalse(self.client.get("/maps").json()["maps"]["light"])
+        self.assertEqual(self.client.get("/tiles/light/3/2/5").status_code, 404)
+        self.assertEqual(self.client.get("/tiles/dark/3/2/5").status_code, 200)
+
+    def test_invalid_requests(self):
+        self.assertEqual(self.client.put("/maps/satellite", content=self.payload).status_code, 403)
+        self.assertEqual(self.upload("unknown").status_code, 404)
+        self.assertEqual(self.client.delete("/maps/satellite").status_code, 403)
+        self.assertEqual(self.client.get("/tiles/satellite/999/0/0").status_code, 404)
+        with patch.object(maps, "MAX_UPLOAD_BYTES", 128):
+            self.assertEqual(self.upload().status_code, 413)
+
+    def test_demo_remains_read_only_and_legacy_catalog_is_preserved(self):
+        demo = maps.map_path("demo")
+        demo.parent.mkdir()
+        demo.write_bytes(self.payload)
+        catalog = self.client.get("/maps").json()
+        self.assertTrue(catalog["offline"] and catalog["offline_only"])
+        self.assertTrue(catalog["maps"]["demo"])
+        self.assertEqual(self.client.get("/tiles/demo/3/2/5").content, self.tile)
+        self.assertEqual(self.upload("demo").status_code, 403)
+        self.assertEqual(self.client.delete("/maps/demo", headers=HEADERS).status_code, 403)
+        self.assertEqual(demo.read_bytes(), self.payload)
+
+    def test_manual_file(self):
+        path = maps.map_path("terrain")
+        path.parent.mkdir()
+        path.write_bytes(self.payload)
+        self.assertTrue(maps.status("terrain")["available"])
+        path.write_bytes(b"bad file")
+        self.assertFalse(maps.status("terrain")["available"])
 
 
 def test_persistent_telemetry_snapshot(tmp_path, monkeypatch):
@@ -41,3 +135,4 @@ def test_persistent_telemetry_snapshot(tmp_path, monkeypatch):
     finally:
         _missions.clear()
         _missions.update(original)
+

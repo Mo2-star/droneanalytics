@@ -37,23 +37,26 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
-test('all map styles switch without destroying the map or overlays', () => {
-  act(() => root.render(<MapContainer {...baseProps} />));
+test('all map styles switch locally without destroying the map or overlays', () => {
+  const localMap = {available: true, revision: 'abc', min_zoom: 5, max_zoom: 12, attribution: 'Map data'};
+  act(() => root.render(<MapContainer {...baseProps} localMap={localMap} />));
   const map = state.maps[0];
-  for (const mapStyle of ['light', 'satellite', 'terrain', 'dark']) {
-    act(() => root.render(<MapContainer {...baseProps} mapStyle={mapStyle} onPolygonDrawn={() => {}} />));
+  for (const mapStyle of ['light', 'satellite', 'terrain', 'demo']) {
+    act(() => root.render(<MapContainer {...baseProps} mapStyle={mapStyle} localMap={localMap} />));
   }
   expect(state.maps).toHaveLength(1);
   expect(map.remove).not.toHaveBeenCalled();
   expect(state.tiles).toHaveLength(5);
-  // Initial dark, then light, satellite, terrain, dark again.
-  const expectedHosts = ['stadiamaps.com', 'openstreetmap.org', 'arcgisonline.com', 'opentopomap.org', 'stadiamaps.com'];
+  const expectedStyles = ['dark', 'light', 'satellite', 'terrain', 'demo'];
   state.tiles.forEach((tile, index) => {
-    expect(tile.options.attribution).toBeTruthy();   // every provider requires attribution
-    expect(tile.url).toMatch(/^https:\/\//);          // no mixed content / plain http
-    expect(tile.url).toContain(expectedHosts[index]);
+    expect(tile.options.attribution).toBeTruthy();
+    expect(tile.url).toBe(`/tiles/${expectedStyles[index]}/{z}/{x}/{y}?v=abc`);
   });
   expect(map.removeLayer).toHaveBeenCalledTimes(4);
+  act(() => root.render(<MapContainer {...baseProps} mapStyle="none" />));
+  expect(state.tiles).toHaveLength(5);
+  expect(map.remove).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain('Local map not installed');
 });
 
 test('drawing uses the current callback after drone selection changes', () => {
@@ -70,4 +73,19 @@ test('map dimensions are recalculated when the layout changes', () => {
   act(() => root.render(<MapContainer {...baseProps} />));
   act(() => state.observers[0].callback());
   expect(state.maps[0].invalidateSize).toHaveBeenCalledWith({ pan: false });
+});
+
+test('offline mode never falls back to a third-party basemap', () => {
+  act(() => root.render(<MapContainer {...baseProps} />));
+  expect(state.tiles).toHaveLength(0);
+  expect(container.textContent).toContain('Local map not installed');
+  act(() => root.render(<MapContainer {...baseProps} mapStyle="satellite"
+    localMap={{ available: true, revision: '1', min_zoom: 5, max_zoom: 12, attribution: 'Test <script>' }} />));
+  expect(state.tiles).toHaveLength(1);
+  expect(state.tiles[0].url).toBe('/tiles/satellite/{z}/{x}/{y}?v=1');
+  expect(state.tiles[0].options.maxNativeZoom).toBe(12);
+  expect(state.tiles[0].options.attribution).toContain('&lt;script&gt;');
+  act(() => root.render(<MapContainer {...baseProps} mapStyle="terrain" />));
+  expect(state.tiles).toHaveLength(1);
+  expect(state.maps[0].removeLayer).toHaveBeenCalled();
 });

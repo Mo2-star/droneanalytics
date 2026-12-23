@@ -85,12 +85,16 @@ def _open_browser_when_ready(url: str, probe: str, timeout_s: int = 90) -> None:
     threading.Thread(target=worker, daemon=True).start()
 
 
-def run_app(open_browser: bool = True) -> None:
+def run_app(open_browser: bool = True, offline: bool = False) -> None:
     import uvicorn
     from api import app
 
     if not FROZEN:
-        ensure_ui_built()
+        if offline:
+            if not (ROOT / "dist" / "index.html").is_file():
+                raise SystemExit("[!] Offline build missing. Run npm ci and npm run build on a connected computer first.")
+        else:
+            ensure_ui_built()
     url = f"http://localhost:{PORT}"
     print(f"[*] Drone Oversight running at {url}  (Ctrl+C to stop)")
     if open_browser:
@@ -166,17 +170,18 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--dev", action="store_true", help="API (auto-reload) + Vite dev server")
     group.add_argument("--api", action="store_true", help="backend only, with auto-reload")
+    group.add_argument("--offline", action="store_true", help="Serve prebuilt dashboard; never install or build at runtime")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     args = parser.parse_args()
 
-    if not FROZEN:
+    if not FROZEN and not args.offline:
         check_python_deps()
     if args.api:
         run_api_reload()
     elif args.dev:
         run_dev(open_browser=not args.no_browser)
     else:
-        run_app(open_browser=not args.no_browser)
+        run_app(open_browser=not args.no_browser, offline=args.offline)
 
 
 if __name__ == "__main__":
