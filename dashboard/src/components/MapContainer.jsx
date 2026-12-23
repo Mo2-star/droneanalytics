@@ -623,39 +623,17 @@ function makeWpMarker(coord, idx, total, draggable, onDragged) {
 }
 
 function createBaseTileLayer(mapStyle) {
-  const tileConfigByStyle = {
-    light: {
-      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-      options: {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
-      },
-    },
-    dark: {
-      url: 'https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png',
-      options: {
-        maxZoom: 20,
-        attribution: '&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> &copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> &copy; <a href="http://openstreetmap.org">OpenStreetMap</a> contributors'
-      },
-    },
-    satellite: {
-      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      options: {
-        maxZoom: 20,
-        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
-      },
-    },
-    terrain: {
-      url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-      options: {
-        maxZoom: 17,
-        attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)'
-      },
-    },
-  };
-
-  const selectedConfig = tileConfigByStyle[mapStyle] ?? tileConfigByStyle.dark;
-  return L.tileLayer(selectedConfig.url, selectedConfig.options);
+  if (mapStyle === 'none') return L.layerGroup();
+  // All tiles are requested from the local FastAPI backend. No online fallback.
+  const allowed = ['demo', 'light', 'dark', 'satellite', 'terrain'];
+  const style = allowed.includes(mapStyle) ? mapStyle : 'demo';
+  return L.tileLayer(`/tiles/${style}/{z}/{x}/{y}`, {
+    maxZoom: 22,
+    maxNativeZoom: style === 'demo' ? 12 : 18,
+    attribution: style === 'demo'
+      ? 'Offline coordinate grid (not street or satellite data)'
+      : 'Locally installed map data – see map package license',
+  });
 }
 
 function addLabel(layerGroup, pos, text, color) {
@@ -792,3 +770,4 @@ function makePopup(fp, idx, t) {
     <b>${t('pSec')}</b>  ${alerts}
   `;
 }
+// DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

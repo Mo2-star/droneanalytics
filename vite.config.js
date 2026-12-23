@@ -4,8 +4,7 @@ import react from '@vitejs/plugin-react';
 const backendTarget = 'http://127.0.0.1:8000';
 const BACKEND_PREFIXES = [
   'missions', 'mission', 'image_missions', 'image_mission',
-  'task4', 'upload', 'plan_mission', 'flight_params', 'drones', 'jobs', 'live',
-  'formats', 'cameras',
+  'task4', 'maps', 'tiles', 'upload', 'plan_mission', 'flight_params', 'drones', 'jobs', 'live',
 ];
 
 function makeProxy(target) {
@@ -36,3 +35,4 @@ export default defineConfig({
     emptyOutDir: true,
   },
 });
+// DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

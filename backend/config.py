@@ -20,6 +20,7 @@ LIVE_SAMPLE_INTERVAL_S = 1.0                    # one stored telemetry row per t
 LIVE_MAX_MISSIONS = 3                           # live missions kept in memory (oldest dropped)
 from pathlib import Path
 import sys
+import os
 
 
 def get_base_path() -> Path:
@@ -35,13 +36,18 @@ BASE_DIR = get_base_path()
 
 
 def get_data_path() -> Path:
-    """Folder for data the user creates; next to the .exe when packaged (BASE_DIR is temporary there)."""
+    """User-writable directory, not a PyInstaller or Program Files directory."""
+    override = os.environ.get("DRONE_DATA_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "DroneAnalytics"
     return Path(__file__).resolve().parent.parent
 
 
 DATA_DIR = get_data_path()
+INSTALL_DIR = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else BASE_DIR
+MAPS_DIR = Path(os.environ.get('DRONE_MAPS_DIR', str(INSTALL_DIR / 'maps'))).expanduser()
 
 # Saved column mappings for third-party CSV flight logs (drone_formats/profiles.py)
 FORMAT_PROFILES_PATH = DATA_DIR / "format_profiles.json"
@@ -58,7 +64,7 @@ DIST_DIR = BASE_DIR / "dist"
 
 
 # Record of every command sent to a live drone (see backend/routers/live.py)
-LIVE_LOG_DIR = BASE_DIR / "live_logs"
+LIVE_LOG_DIR = DATA_DIR / "live_logs"
 
 
 DEFAULT_CSV = BASE_DIR / "Drone_Forensics_Dataset.csv"
@@ -94,3 +100,4 @@ _DEFAULT_IMAGE_MISSION_DIRS: dict[str, tuple[str, float]] = {
     "SEKI_SOUTHFORK": ("task3_data/seki_southfork/images", SEKI_AGL_M),
     "CD_4TH_AVE": ("task3_data/cd_4th_ave_subset/images", 110.0),
 }
+# DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

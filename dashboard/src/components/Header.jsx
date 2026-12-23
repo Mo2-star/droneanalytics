@@ -54,6 +54,8 @@ export default function Header({
             <option value="light">{lang === 'he' ? 'בהיר' : 'Light'}</option>
             <option value="dark">{lang === 'he' ? 'כהה' : 'Dark'}</option>
             <option value="satellite">{lang === 'he' ? 'לוויין' : 'Satellite'}</option>
+            <option value="demo">{lang === 'he' ? 'רשת קואורדינטות מקומית' : 'Offline grid (demo)'}</option>
+            <option value="none">{lang === 'he' ? 'ללא מפת רקע' : 'No basemap'}</option>
             <option value="terrain">{lang === 'he' ? 'טופוגרפי' : 'Terrain'}</option>
           </select>
         </div>
@@ -87,3 +89,4 @@ export default function Header({
     </header>
   );
 }
+// DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

@@ -6,7 +6,7 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[('dist', 'dist'), ('Drone_Forensics_Dataset.csv', '.'), ('cameras.json', '.'), ('drones.json', '.')],
-    hiddenimports=['api', 'backend.main', 'backend.routers.missions', 'backend.routers.planner', 'backend.routers.drones', 'backend.routers.formats', 'drone_formats', 'drone_formats.ardupilot', 'pymavlink.DFReader', 'pymavlink.dialects.v20.ardupilotmega', 'camera_catalog', 'json_store', 'backend.routers.cameras', 'backend.routers.image_missions', 'backend.routers.task4', 'uvicorn', 'fastapi', 'pydantic', 'starlette', 'email_validator', 'multipart', 'PIL'],
+    hiddenimports=['api', 'backend.main', 'backend.routers.missions', 'backend.routers.planner', 'backend.routers.drones', 'backend.routers.formats', 'drone_formats', 'drone_formats.ardupilot', 'pymavlink.DFReader', 'pymavlink.dialects.v20.ardupilotmega', 'camera_catalog', 'json_store', 'backend.routers.cameras', 'backend.routers.image_missions', 'backend.routers.task4', 'backend.routers.maps', 'backend.services.offline_persistence', 'uvicorn', 'fastapi', 'pydantic', 'starlette', 'email_validator', 'multipart', 'PIL'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -42,3 +42,4 @@ coll = COLLECT(
     upx_exclude=[],
     name='DroneOversight',
 )
+# DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

@@ -6,20 +6,40 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import DIST_DIR
-from backend.routers import cameras, drones, formats, image_missions, jobs, live, missions, planner, task4
+from backend.routers import maps, cameras, drones, formats, image_missions, jobs, live, missions, planner, task4
 from backend.services.images import _autoload_image_missions
 from backend.services.telemetry import _load_default
+from backend.services.offline_persistence import restore_snapshot, save_snapshot
 
 app = FastAPI(title="Drone Oversight Dashboard", version="1.0")
 
 if (DIST_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
 
-for _module in (missions, formats, cameras, planner, drones, image_missions, task4, jobs, live):
+for _module in (missions, formats, cameras, planner, drones, image_missions, task4, jobs, live, maps):
     app.include_router(_module.router)
 
+restore_snapshot()
 _load_default()
 _autoload_image_missions()
+
+
+@app.middleware("http")
+async def persist_offline_uploads(request, call_next):
+    """Persist uploaded missions after successful local API requests."""
+    import logging
+    response = await call_next(request)
+    path = request.url.path
+    if response.status_code < 400 and (
+        (request.method == "POST" and path == "/upload")
+        or (request.method == "DELETE" and path.startswith("/upload/"))
+        or (request.method == "POST" and path in ("/image_missions/upload", "/image_missions/load"))
+    ):
+        try:
+            save_snapshot()
+        except Exception:
+            logging.getLogger(__name__).exception("Could not persist offline upload")
+    return response
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -28,3 +48,4 @@ async def serve_dashboard():
     if not html_path.exists():
         raise HTTPException(status_code=404, detail="Dashboard not built yet. Please run 'npm run build'.")
     return HTMLResponse(html_path.read_text(encoding="utf-8"))
+# DRONEANALYTICS_OFFLINE_INTEGRATION_20261212
