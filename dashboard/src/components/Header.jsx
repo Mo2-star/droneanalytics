@@ -9,6 +9,7 @@ export default function Header({
   onLangToggle,
   onThemeToggle,
   onMapStyleChange,
+  onlineMapAllowed = false,
   onOpenMapManager,
   missions,
   selectedMission,
@@ -50,14 +51,19 @@ export default function Header({
         </div>
 
         <div className="mission-select-wrap">
-          <label>{lang === 'he' ? 'מפה' : 'Map'}</label>
-          <select value={mapStyle} onChange={(event) => onMapStyleChange(event.target.value)}>
-            <option value="light">{lang === 'he' ? 'בהיר' : 'Light'}</option>
-            <option value="dark">{lang === 'he' ? 'כהה' : 'Dark'}</option>
-            <option value="satellite">{lang === 'he' ? 'לוויין' : 'Satellite'}</option>
-            <option value="demo">{lang === 'he' ? 'רשת קואורדינטות מקומית' : 'Offline grid (demo)'}</option>
-            <option value="none">{lang === 'he' ? 'ללא מפת רקע' : 'No basemap'}</option>
-            <option value="terrain">{lang === 'he' ? 'טופוגרפי' : 'Terrain'}</option>
+          <label htmlFor="basemap-select">{lang === 'he' ? 'מפה' : 'Map'}</label>
+          <select id="basemap-select" value={mapStyle} onChange={(event) => onMapStyleChange(event.target.value)}>
+            <optgroup label={lang === 'he' ? 'מפות אונליין' : 'Online maps'}>
+              <option value="osm-online" disabled={!onlineMapAllowed}>OpenStreetMap Online{!onlineMapAllowed ? (lang === 'he' ? ' (לא זמין)' : ' (unavailable)') : ''}</option>
+            </optgroup>
+            <optgroup label={lang === 'he' ? 'מפות מקומיות' : 'Local maps'}>
+              <option value="light">{lang === 'he' ? 'רחובות מקומית' : 'Street (local)'}</option>
+              <option value="dark">{lang === 'he' ? 'כהה מקומית' : 'Dark (local)'}</option>
+              <option value="satellite">{lang === 'he' ? 'לוויין מקומית' : 'Satellite (local)'}</option>
+              <option value="terrain">{lang === 'he' ? 'טופוגרפיה מקומית' : 'Terrain (local)'}</option>
+              <option value="demo">{lang === 'he' ? 'רשת קואורדינטות מקומית' : 'Offline grid (demo)'}</option>
+              <option value="none">{lang === 'he' ? 'ללא מפת רקע' : 'No basemap'}</option>
+            </optgroup>
           </select>
         </div>
 

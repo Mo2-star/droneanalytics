@@ -1,6 +1,12 @@
 # DroneAnalytics – Offline Map Manager
 
-The dashboard supports **offline maps only**. It does not download missing tiles, fall back to online providers, or load Google Fonts. The coordinate-grid demo remains the default, and **No basemap** shows flight/log overlays without any tiles. Neither is a geographic navigation map.
+The dashboard starts on the local coordinate-grid demo. All local layers remain independent of internet access; there is no automatic online fallback. Normal launches also allow you to select **OpenStreetMap Online** from the Map dropdown. The browser requests only the map area currently being viewed and does not upload flight log files to the tile provider. The viewport itself is shared with the provider, so use local maps for private areas.
+
+When using `python run.py --offline`, `RUN_OFFLINE.bat`, or the installed **DroneAnalytics (Offline Only)** shortcut, OpenStreetMap Online is disabled. The normal installed **DroneAnalytics** shortcut allows both local and online choices but remains local by default.
+
+OpenStreetMap's public tile service is for interactive online viewing only. It is not used to download or create MBTiles packages. See the [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and [copyright/attribution](https://www.openstreetmap.org/copyright). The application relies on standard browser caching and referrer behavior. For real local geographic basemaps, use licensed offline sources as described below.
+
+**No basemap** shows flight/log overlays without any tiles. The demo grid is not a geographic navigation map.
 
 ## 1. Import local maps
 
@@ -8,7 +14,7 @@ The dashboard supports **offline maps only**. It does not download missing tiles
 2. Start the application and select **Maps · Offline** in the header.
 3. Choose the map layer and browse to the .mbtiles file. Click **Import map** (or **Replace map**). Wait for upload and validation; imports are limited to 8 GiB per file and require enough free disk space for the new file.
 4. Once installed, select **Show on map** to center the map on its coverage. Alternatively, select a layer in the existing Map dropdown. The catalog displays actual minimum/maximum zoom, bounds, file size, tile count and available attribution. Missing tiles remain blank.
-5. Disconnect from the internet, reload the dashboard and select an installed layer. The local server must still be running.
+5. Disconnect from the internet, reload the dashboard and select an installed layer. The local server must still be running. Use the strict offline-only launcher if you want the online option blocked.
 
 Alternatively, copy files into the `maps` directory in the repository root (or next to the packaged executable) and click Refresh. The optional environment variable `DRONE_MAPS_DIR` points to a different writable directory.
 
@@ -55,7 +61,7 @@ For an installer instead of a portable ZIP, install Inno Setup 6 on the connecte
 .\BUILD_OFFLINE_INSTALLER.bat
 ```
 
-This builds the application and then creates `release\DroneAnalytics_Setup.exe`. The installer installs for the current Windows user, creates a local maps directory, and starts the application with `--offline`. No real-world imagery is included by default. Existing imported map files are retained on installer upgrades. The scripts have not been executed on Windows in this development environment.
+This builds the application and then creates `release\DroneAnalytics_Setup.exe`. The installer installs for the current Windows user, creates a local maps directory, and provides both normal and strict offline-only shortcuts. No real-world imagery is included by default. Existing imported map files are retained on installer upgrades. The scripts have not been executed on Windows in this development environment.
 
 For source-only users with dependencies already installed and frontend built:
 ```powershell

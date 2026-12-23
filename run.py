@@ -86,6 +86,8 @@ def _open_browser_when_ready(url: str, probe: str, timeout_s: int = 90) -> None:
 
 
 def run_app(open_browser: bool = True, offline: bool = False) -> None:
+    if offline:
+        os.environ["DRONE_MAPS_OFFLINE_ONLY"] = "1"
     import uvicorn
     from api import app
 
@@ -170,7 +172,7 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--dev", action="store_true", help="API (auto-reload) + Vite dev server")
     group.add_argument("--api", action="store_true", help="backend only, with auto-reload")
-    group.add_argument("--offline", action="store_true", help="Serve prebuilt dashboard; never install or build at runtime")
+    group.add_argument("--offline", action="store_true", help="Serve prebuilt dashboard; no online maps, installation or runtime build")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     args = parser.parse_args()
 

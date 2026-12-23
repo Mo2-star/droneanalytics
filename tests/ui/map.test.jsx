@@ -21,6 +21,7 @@ vi.mock('leaflet', () => {
   } };
 });
 import MapContainer from '../../dashboard/src/components/MapContainer.jsx';
+import Header from '../../dashboard/src/components/Header.jsx';
 
 let root, container;
 const translate = (key) => key;
@@ -88,4 +89,47 @@ test('offline mode never falls back to a third-party basemap', () => {
   act(() => root.render(<MapContainer {...baseProps} mapStyle="terrain" />));
   expect(state.tiles).toHaveLength(1);
   expect(state.maps[0].removeLayer).toHaveBeenCalled();
+});
+
+
+test('OpenStreetMap is opt-in, can switch back locally, and is blocked in offline-only mode', () => {
+  const localMap = {available: true, revision: '1', min_zoom: 5, max_zoom: 12, attribution: 'Local'};
+  act(() => root.render(<MapContainer {...baseProps} mapStyle="demo" onlineMapAllowed={true} localMap={localMap} />));
+  expect(state.tiles.map(tile => tile.url)).toEqual(['/tiles/demo/{z}/{x}/{y}?v=1']);
+
+  act(() => root.render(<MapContainer {...baseProps} mapStyle="osm-online" onlineMapAllowed={true} />));
+  expect(state.maps).toHaveLength(1);
+  const online = state.tiles.at(-1);
+  expect(online.url).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+  expect(online.options.attribution).toContain('OpenStreetMap contributors');
+  expect(online.options.attribution).toContain('https://www.openstreetmap.org/copyright');
+  expect(online.options.referrerPolicy).toBe('strict-origin-when-cross-origin');
+  expect(online.options.maxNativeZoom).toBe(19);
+  expect(container.textContent).toContain('viewed area is shared');
+  const reportError = online.on.mock.calls.find(([name]) => name === 'tileerror')[1];
+  act(() => reportError());
+  expect(container.textContent).toContain('OpenStreetMap is not reachable');
+
+  act(() => root.render(<MapContainer {...baseProps} mapStyle="satellite" onlineMapAllowed={true} localMap={localMap} />));
+  expect(state.tiles.at(-1).url).toBe('/tiles/satellite/{z}/{x}/{y}?v=1');
+  expect(state.maps[0].remove).not.toHaveBeenCalled();
+
+  act(() => root.render(<MapContainer {...baseProps} mapStyle="osm-online" onlineMapAllowed={false} />));
+  expect(state.tiles).toHaveLength(3);
+  expect(container.textContent).toContain('Online map is unavailable');
+});
+
+test('actual map dropdown lists online and local choices separately', () => {
+  const onMapStyleChange = vi.fn();
+  const props = {lang: 'en', t: translate, theme: 'dark', mapStyle: 'demo',
+    missions: [], selectedMission: '', onMapStyleChange};
+  act(() => root.render(<Header {...props} />));
+  const select = container.querySelector('#basemap-select');
+  expect(select.querySelector('option[value="osm-online"]').disabled).toBe(true);
+  expect(Array.from(select.querySelectorAll('option')).map(o => o.value))
+    .toEqual(['osm-online', 'light', 'dark', 'satellite', 'terrain', 'demo', 'none']);
+  act(() => root.render(<Header {...props} onlineMapAllowed={true} />));
+  expect(select.querySelector('option[value="osm-online"]').disabled).toBe(false);
+  act(() => { select.value = 'osm-online'; select.dispatchEvent(new Event('change', {bubbles: true})); });
+  expect(onMapStyleChange).toHaveBeenCalledWith('osm-online');
 });

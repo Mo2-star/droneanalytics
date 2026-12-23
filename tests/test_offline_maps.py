@@ -103,7 +103,7 @@ class OfflineMapTest(unittest.TestCase):
         demo.parent.mkdir()
         demo.write_bytes(self.payload)
         catalog = self.client.get("/maps").json()
-        self.assertTrue(catalog["offline"] and catalog["offline_only"])
+        self.assertTrue(catalog["offline"])
         self.assertTrue(catalog["maps"]["demo"])
         self.assertEqual(self.client.get("/tiles/demo/3/2/5").content, self.tile)
         self.assertEqual(self.upload("demo").status_code, 403)
@@ -117,6 +117,29 @@ class OfflineMapTest(unittest.TestCase):
         self.assertTrue(maps.status("terrain")["available"])
         path.write_bytes(b"bad file")
         self.assertFalse(maps.status("terrain")["available"])
+
+
+def test_online_availability_and_offline_dashboard_policy(tmp_path, monkeypatch):
+    from backend import main
+    monkeypatch.setenv("DRONE_MAPS_DIR", str(tmp_path / "maps"))
+    (tmp_path / "index.html").write_text("<html>test dashboard</html>", encoding="utf-8")
+    monkeypatch.setattr(main, "DIST_DIR", tmp_path)
+    client = TestClient(main.app)
+
+    monkeypatch.delenv("DRONE_MAPS_OFFLINE_ONLY", raising=False)
+    assert client.get("/maps").json()["offline_only"] is False
+    normal = client.get("/")
+    assert normal.status_code == 200
+    assert "content-security-policy" not in normal.headers
+    assert normal.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+
+    monkeypatch.setenv("DRONE_MAPS_OFFLINE_ONLY", "1")
+    assert client.get("/maps").json()["offline_only"] is True
+    restricted = client.get("/")
+    assert restricted.status_code == 200
+    assert restricted.headers["content-security-policy"] == "img-src 'self' data: blob:"
+    # The local router must never proxy the online basemap.
+    assert client.get("/tiles/osm-online/1/0/0").status_code == 404
 
 
 def test_persistent_telemetry_snapshot(tmp_path, monkeypatch):

@@ -86,13 +86,18 @@ export default function App() {
   const [mapCoverage, setMapCoverage] = useState(null);
   const refreshMaps = useCallback(async () => {
     try { setMapCatalog(await listMaps()); setMapCatalogError(''); }
-    catch (error) { setMapCatalogError(error.message || 'Local map server unavailable'); }
+    catch (error) { setMapCatalog(null); setMapCatalogError(error.message || 'Local map server unavailable'); }
   }, []);
   useEffect(() => { refreshMaps(); }, [refreshMaps]);
   const showMapCoverage = useCallback(layer => {
     setMapStyle(layer.style);
     setMapCoverage({ bounds: layer.bounds });
   }, []);
+  const onlineMapAllowed = mapCatalog?.offline_only === false;
+  const changeMapStyle = useCallback(style => {
+    if (style === 'osm-online' && !onlineMapAllowed) return;
+    setMapStyle(style);
+  }, [onlineMapAllowed]);
   const localMap = mapCatalog?.layers?.find(layer => layer.style === mapStyle);
 
 
@@ -628,7 +633,8 @@ export default function App() {
         mapStyle={mapStyle}
         onLangToggle={toggleLang}
         onThemeToggle={toggleTheme}
-        onMapStyleChange={setMapStyle}
+        onMapStyleChange={changeMapStyle}
+        onlineMapAllowed={onlineMapAllowed}
         onOpenMapManager={() => { setMapManagerOpen(true); refreshMaps(); }}
         missions={missions}
         selectedMission={selectedMission}
@@ -739,6 +745,7 @@ export default function App() {
           t={t}
           mapStyle={mapStyle}
           localMap={localMap}
+          onlineMapAllowed={onlineMapAllowed}
           mapCoverage={mapCoverage}
           onOpenMapManager={() => { setMapManagerOpen(true); refreshMaps(); }}
           activeWaypoint={activeWaypoint}

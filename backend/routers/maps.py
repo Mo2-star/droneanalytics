@@ -28,12 +28,17 @@ def _require_local_action(request: Request):
         raise HTTPException(403, "Map manager action header required")
 
 
+def offline_only() -> bool:
+    """A strict offline launch never offers online maps."""
+    return os.environ.get("DRONE_MAPS_OFFLINE_ONLY") == "1"
+
+
 @router.get("/maps")
 def list_maps():
     layers = [maps.status(style) for style in maps.STYLES]
     return {"layers": layers, "maps": {row["style"]: row["available"] for row in layers},
             "directory": str(maps.map_directory()), "max_upload_bytes": maps.MAX_UPLOAD_BYTES,
-            "offline": True, "offline_only": True}
+            "offline": True, "offline_only": offline_only()}
 
 
 @router.put("/maps/{style}")

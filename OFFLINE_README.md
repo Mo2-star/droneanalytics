@@ -1,7 +1,7 @@
 # DroneAnalytics — offline Windows edition
 
 This integration keeps the current GitHub code (including live MAVLink and camera
-features), replaces **all external basemap URLs** with local raster MBTiles,
+features), uses local raster MBTiles by default, with an explicit OpenStreetMap online option during a normal launch,
 and adds a Windows installer workflow. Running the application does not require
 an internet connection. A physical MAVLink connection to a drone may still use
 an isolated local network or UDP/TCP and is not the same as internet access.
@@ -45,8 +45,8 @@ so it needs internet/build services; the resulting installer runs offline.
 - Use **Maps · Offline** to import, inspect, replace or remove licensed local map packages. Imports are validated before replacement.
 - Choose Map > **No basemap** to show GPS tracks, coverage and overlays
   without geographical tiles.
-- No public internet tile requests occur. When map coverage is missing,
-  Leaflet shows blank background; it will **not** use a network fallback.
+- Select **OpenStreetMap Online** only when connected to the internet. Its tile requests reveal the viewed map area to the provider.
+- Local styles never fall back to an internet tile provider. Choose the installed **DroneAnalytics (Offline Only)** shortcut or `RUN_OFFLINE.bat` to disable online map requests completely. The normal shortcut can select online or local maps.
 - Uploaded telemetry and image mission registrations are snapshotted to
   `%LOCALAPPDATA%\DroneAnalytics\offline_state.sqlite3` after successful
   uploads; live command logs are stored under
