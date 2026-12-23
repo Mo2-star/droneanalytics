@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-from drone_catalog import BUILTIN_DRONES
 from fastapi import APIRouter
 from fastapi import HTTPException
 from pydantic import BaseModel
-from backend.state import _custom_drones
+from backend.state import _drone_catalog
 
 router = APIRouter()
 
 
+def _catalog() -> list[dict]:
+    return [d.to_dict() for d in _drone_catalog.all()]
+
+
 @router.get("/drones")
 async def list_drones():
-    """Return the full drone catalog (built-in + any custom drones added this session)."""
-    return {"drones": [d.to_dict() for d in BUILTIN_DRONES] + _custom_drones}
+    """Return the full drone catalog (built-in + drones the user added, kept on disk)."""
+    return {"drones": _catalog()}
 
 
 class CustomDroneRequest(BaseModel):
@@ -25,32 +28,19 @@ class CustomDroneRequest(BaseModel):
 
 @router.post("/drones")
 async def add_custom_drone(req: CustomDroneRequest):
-    """Add a custom drone to the in-session catalog."""
-    if not req.model.strip():
-        raise HTTPException(status_code=400, detail="model must not be empty.")
-    if req.cruise_speed_kmh <= 0 or req.max_speed_kmh <= 0 or req.max_flight_time_min <= 0:
-        raise HTTPException(status_code=400, detail="Speed and flight time values must be positive.")
+    """Add a drone to the catalog; it is saved and survives restarts."""
+    try:
+        drone = _drone_catalog.add_custom(req.model_dump())
+    except KeyError as exc:
+        raise HTTPException(status_code=409, detail=f"A drone with id '{exc.args[0]}' already exists.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"drone": drone.to_dict(), "drones": _catalog()}
 
-    drone_id = "custom-" + req.model.strip().lower().replace(" ", "-")
 
-    # Reject duplicates (check both built-in IDs and existing custom IDs)
-    builtin_ids = {d.id for d in BUILTIN_DRONES}
-    custom_ids  = {d["id"] for d in _custom_drones}
-    if drone_id in builtin_ids or drone_id in custom_ids:
-        raise HTTPException(status_code=409, detail=f"A drone with id '{drone_id}' already exists.")
-
-    safe_time = round(req.max_flight_time_min * 0.8, 1)
-    new_drone: dict = {
-        "id":                   drone_id,
-        "series":               req.series.strip() or "Custom",
-        "model":                req.model.strip(),
-        "cruise_speed_kmh":     req.cruise_speed_kmh,
-        "max_speed_kmh":        req.max_speed_kmh,
-        "max_flight_time_min":  req.max_flight_time_min,
-        "safe_flight_time_min": safe_time,
-        "custom":               True,
-    }
-    _custom_drones.append(new_drone)
-
-    full_list = [d.to_dict() for d in BUILTIN_DRONES] + _custom_drones
-    return {"drone": new_drone, "drones": full_list}
+@router.delete("/drones/{drone_id}")
+async def delete_custom_drone(drone_id: str):
+    """Remove a drone the user added (built-in drones can't be removed)."""
+    if not _drone_catalog.delete_custom(drone_id):
+        raise HTTPException(status_code=404, detail="Only drones you added can be deleted.")
+    return {"status": "ok", "drones": _catalog()}

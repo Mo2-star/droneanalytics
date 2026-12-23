@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import progress
 
-from exif_loader import load_image_dir
+from collections import Counter
+from camera_catalog import normalise_model
+from exif_loader import CAMERA_FIELDS, load_image_dir, read_camera
 from fastapi import HTTPException
 from footprint_calculator import FootprintCalculator
 from models import CameraConfig
@@ -15,7 +17,8 @@ import math
 import re
 import time
 from backend.config import BASE_DIR, _DEFAULT_IMAGE_MISSION_DIRS
-from backend.state import _image_missions
+from backend.services.camera_view import MAX_MOSAIC_TILT_DEG, camera_view_fields
+from backend.state import _image_missions, _image_preview_cache
 
 
 def _crop_nonzero_border(image):
@@ -48,6 +51,51 @@ def _autoload_image_missions() -> None:
             _image_missions[mission_id] = rows
 
 
+def _camera_summary(rows: list[dict]) -> Optional[dict]:
+    """The camera most of a mission's photos were taken with, as the dashboard shows it."""
+    if not rows:
+        return None
+    counts = Counter((r.get("camera_make", ""), r.get("camera_model", "")) for r in rows)
+    (make, model), _ = counts.most_common(1)[0]
+    row = next(r for r in rows if (r.get("camera_make", ""), r.get("camera_model", "")) == (make, model))
+    return {
+        "name": row.get("camera_name") or "",
+        "make": make,
+        "model": model,
+        "known": bool(row.get("camera_known")),
+        "source": row.get("camera_source", "default"),
+        "fov_h": row.get("fov_h"),
+        "fov_v": row.get("fov_v"),
+        "focal_length_mm": row.get("focal_length_mm"),
+        "other_cameras": len(counts) - 1,
+    }
+
+
+def _refresh_cameras(models: list[str]) -> list[str]:
+    """Re-read the camera of every loaded photo taken with one of these EXIF models.
+
+    Called after the camera table changes, so loaded missions pick up the new
+    field of view without being uploaded again. Returns the missions changed.
+    """
+    keys = {normalise_model(m) for m in models}
+    changed = []
+    for mission_id, rows in _image_missions.items():
+        touched = False
+        for row in rows:
+            if normalise_model(row.get("camera_model")) not in keys:
+                continue
+            camera = read_camera(row["path"])
+            if camera is None:
+                continue
+            row.update({k: camera[k] for k in CAMERA_FIELDS if k not in ("width_px", "height_px")})
+            touched = True
+        if touched:
+            changed.append(mission_id)
+            for key in [k for k in _image_preview_cache if len(k) > 1 and k[1] == mission_id]:
+                _image_preview_cache.pop(key, None)
+    return changed
+
+
 def _normalise_mission_id(raw_value: str | None, fallback_prefix: str = "UPLOAD") -> str:
     cleaned = re.sub(r"[^A-Za-z0-9]+", "_", (raw_value or "").strip()).strip("_").upper()
     if cleaned:
@@ -75,17 +123,78 @@ def _image_row_to_footprint(row: dict) -> Optional[dict]:
             ),
         )
         result = FootprintCalculator(telemetry).compute()
+        view = camera_view_fields(
+            telemetry.position,
+            flight_heading_deg=row["heading"],
+            fov_h=row["fov_h"],
+            fov_v=row["fov_v"],
+            gimbal_yaw_deg=row.get("gimbal_yaw"),
+            dji_gimbal_pitch_deg=row.get("gimbal_pitch"),
+        )
         return {
             "nadir":    {"lat": row["lat"], "lon": row["lon"]},
             "corners":  [{"lat": c.lat, "lon": c.lon} for c in result.corners],
             "width_m":  round(result.ground_width_m, 1),
             "height_m": round(result.ground_height_m, 1),
+            **view,
             "altitude_m": row["agl_m"],
             "timestamp":  row.get("timestamp", ""),
             "filename":   Path(row["path"]).name,
         }
     except Exception:
         return None
+
+
+def _placement_footprint(fp_dict: dict):
+    """
+    Where one photo lies on the ground, for stitching and mosaic bounds.
+
+    Uses the camera's real view (``view_corners``: measured gimbal yaw and
+    tilt, a trapezoid for tilted photos) so the stitcher's perspective warp
+    puts every photo where it actually looked. Photos without gimbal data
+    get the same straight-down rectangle as before.
+
+    Returns None for photos that cannot be placed on a flat ground plane:
+    aimed so close to the horizon that their view was clipped at the maximum
+    range, or not showing the ground at all.
+    """
+    from footprint_calculator import FootprintResult
+
+    if fp_dict.get("view_truncated"):
+        return None
+    source = fp_dict["view_corners"] if "view_corners" in fp_dict else fp_dict["corners"]
+    if not source or len(source) != 4:
+        return None
+    corners = [GPSCoordinate(lat=c["lat"], lon=c["lon"]) for c in source]
+    return FootprintResult(
+        top_left=corners[0], top_right=corners[1],
+        bottom_right=corners[2], bottom_left=corners[3],
+        nadir=GPSCoordinate(lat=fp_dict["nadir"]["lat"], lon=fp_dict["nadir"]["lon"]),
+        ground_width_m=fp_dict["width_m"],
+        ground_height_m=fp_dict["height_m"],
+    )
+
+
+def _mosaic_placements(rows: list[dict]) -> list[tuple[dict, object]]:
+    """
+    (row, ground placement) for every photo that goes into the mosaic.
+
+    Steeply tilted photos (more than MAX_MOSAIC_TILT_DEG from straight down)
+    are left out while at least two other photos remain, so a mission made
+    only of oblique photos still gets a mosaic.
+    """
+    placed = []
+    for row in rows:
+        fp_dict = _image_row_to_footprint(row)
+        placement = _placement_footprint(fp_dict) if fp_dict is not None else None
+        if placement is not None:
+            tilt = fp_dict.get("camera_pitch")
+            steep = isinstance(tilt, (int, float)) and abs(tilt) > MAX_MOSAIC_TILT_DEG
+            placed.append((row, placement, steep))
+    near_vertical = [(r, p) for r, p, steep in placed if not steep]
+    if len(near_vertical) >= 2:
+        return near_vertical
+    return [(r, p) for r, p, _ in placed]
 
 
 def _prepare_image_preview_inputs(
@@ -126,11 +235,9 @@ def _prepare_image_preview_inputs(
         ),
     )
 
-    for _idx, row in enumerate(rows):
-        progress.report(0.4 * _idx / max(len(rows), 1), f"Loading images {_idx + 1}/{len(rows)}")
-        fp_dict = _image_row_to_footprint(row)
-        if fp_dict is None:
-            continue
+    placements = _mosaic_placements(rows)
+    for _idx, (row, placement) in enumerate(placements):
+        progress.report(0.4 * _idx / max(len(placements), 1), f"Loading images {_idx + 1}/{len(placements)}")
         try:
             img_pil = PILImage.open(row["path"]).convert("RGB")
             altitude_scale = (
@@ -146,14 +253,7 @@ def _prepare_image_preview_inputs(
         except Exception:
             continue
 
-        corners = [GPSCoordinate(lat=c["lat"], lon=c["lon"]) for c in fp_dict["corners"]]
-        footprints_for_stitch.append(FootprintResult(
-            top_left=corners[0], top_right=corners[1],
-            bottom_right=corners[2], bottom_left=corners[3],
-            nadir=GPSCoordinate(lat=fp_dict["nadir"]["lat"], lon=fp_dict["nadir"]["lon"]),
-            ground_width_m=fp_dict["width_m"],
-            ground_height_m=fp_dict["height_m"],
-        ))
+        footprints_for_stitch.append(placement)
 
     progress.report(0.4, "Images loaded")
     return images, footprints_for_stitch
@@ -205,18 +305,7 @@ def _image_mosaic_projection_data(mission_id: str, image_width_px: int) -> tuple
             detail="image_width_px must be a positive integer.",
         )
 
-    footprints: list[FootprintResult] = []
-    for row in rows:
-        fp_dict = _image_row_to_footprint(row)
-        if fp_dict is None:
-            continue
-        corners = [GPSCoordinate(lat=c["lat"], lon=c["lon"]) for c in fp_dict["corners"]]
-        footprints.append(FootprintResult(
-            top_left=corners[0], top_right=corners[1],
-            bottom_right=corners[2], bottom_left=corners[3],
-            nadir=GPSCoordinate(lat=fp_dict["nadir"]["lat"], lon=fp_dict["nadir"]["lon"]),
-            ground_width_m=fp_dict["width_m"], ground_height_m=fp_dict["height_m"],
-        ))
+    footprints: list[FootprintResult] = [placement for _row, placement in _mosaic_placements(rows)]
 
     if not footprints:
         raise HTTPException(

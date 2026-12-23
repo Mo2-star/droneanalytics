@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import multiprocessing
+import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -36,7 +38,7 @@ def _utf8_output() -> None:
 
 def check_python_deps() -> None:
     missing = []
-    for pkg in ("fastapi", "uvicorn", "numpy", "python_multipart", "PIL", "cv2", "scipy", "pyproj"):
+    for pkg in ("fastapi", "uvicorn", "numpy", "python_multipart", "PIL", "cv2", "scipy", "pyproj", "pymavlink", "websockets"):
         try:
             __import__(pkg)
         except ImportError:
@@ -102,13 +104,59 @@ def run_api_reload() -> None:
     uvicorn.run("api:app", host=HOST, port=PORT, reload=True, app_dir=str(ROOT))
 
 
+def _stop_tree(proc: subprocess.Popen, grace_s: float = 10.0) -> None:
+    """Shut down `npm start` and everything under it (API, reloader worker, Vite).
+
+    On POSIX the dev stack runs in its own process group, so the whole group
+    gets the signal. Escalates INT -> TERM -> KILL so nothing keeps port 8000.
+    """
+    def send(sig) -> None:
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, sig)
+            elif sig == signal.SIGINT:
+                proc.terminate()
+            else:
+                proc.kill()
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL if hasattr(signal, "SIGKILL") else signal.SIGTERM):
+        send(sig)
+        try:
+            proc.wait(timeout=grace_s)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    # The leader can exit while a child lingers; make sure the group is gone.
+    if os.name == "posix":
+        send(signal.SIGKILL)
+
+
 def run_dev(open_browser: bool = True) -> None:
     npm = _npm()
     if not (ROOT / "node_modules").is_dir():
         subprocess.check_call([npm, "ci"], cwd=ROOT)
     if open_browser:
         _open_browser_when_ready("http://localhost:5173", "http://localhost:5173/")
-    subprocess.call([npm, "start"], cwd=ROOT)
+
+    # Own process group: Ctrl+C is forwarded by us, so the stack is always
+    # shut down together instead of being orphaned and holding port 8000.
+    proc = subprocess.Popen([npm, "start"], cwd=ROOT, start_new_session=(os.name == "posix"))
+
+    def on_terminate(*_args) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, on_terminate)
+    code = 0
+    try:
+        code = proc.wait()
+    except KeyboardInterrupt:
+        print("\n[*] Stopping the dev servers...")
+    finally:
+        _stop_tree(proc)
+    if code:
+        raise SystemExit(code)
 
 
 def main() -> None:

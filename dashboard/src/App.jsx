@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ColumnMappingDialog from './components/ColumnMappingDialog';
+import FormatPrompt from './components/FormatPrompt';
 import Header from './components/Header';
 import MapContainer from './components/MapContainer';
 import Sidebar from './components/Sidebar/Sidebar';
 import { useLanguage } from './hooks/useLanguage';
 import { useTheme } from './hooks/useTheme';
 import {
+  addCamera,
   createCustomDrone,
+  deleteCustomDrone,
+  deleteFormatProfile,
+  fetchFormats,
   fetchDrones,
+  fetchImageFootprints,
   fetchImageMissions,
   fetchImageMosaic,
   fetchMissionData,
   fetchMissions,
   fetchTask4Reference,
+  inspectFormat,
   planMission,
   runRenderJob,
+  saveFormatProfile,
   recommendFlightParams as recommendFlightParamsRequest,
   projectGpsToPixel as projectGpsToPixelRequest,
   projectPixelToGps as projectPixelToGpsRequest,
@@ -29,6 +38,8 @@ const DEFAULT_LAYER_VISIBILITY = {
   footprints: true,
   heatmap: true,
   markers: true,
+  viewDirection: true,
+  imageMission: true,
 };
 
 export default function App() {
@@ -46,6 +57,8 @@ export default function App() {
   const [selectedImageMission, setSelectedImageMission] = useState('');
   const [imageRevision, setImageRevision] = useState(0);
   const [imageMosaicMeta, setImageMosaicMeta] = useState(null);
+  const [imageFpData, setImageFpData] = useState(null);
+  const [activeImage, setActiveImage] = useState(-1);
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   const [imagePreviewScale, setImagePreviewScale] = useState(0.12);
   const [imagePreviewMode, setImagePreviewMode] = useState('single');
@@ -56,6 +69,10 @@ export default function App() {
   const [task4ReferencePreviewUrl, setTask4ReferencePreviewUrl] = useState('');
   const [mapFocusPoint, setMapFocusPoint] = useState(null);
 
+  // Creating or redefining a telemetry format: a question first ("ask"), then the column form ("map").
+  const [formatFlow, setFormatFlow] = useState(null);
+  const [formats, setFormats] = useState({ builtin: [], profiles: [] });
+  const [formatStatus, setFormatStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [activeWaypoint, setActiveWaypoint] = useState(-1);
@@ -145,6 +162,7 @@ export default function App() {
       }
 
       if (controller.signal.aborted) return;
+      fetchFormats().then(setFormats).catch(() => {});
       await refreshImageMissions({ retries: 20, delayMs: 1000 });
       if (controller.signal.aborted) return;
       await loadTask4ReferenceData();
@@ -173,11 +191,12 @@ export default function App() {
         setFpData(missionData.footprints);
         setHmData(missionData.heatmap);
         setMosaicMeta(missionData.mosaic);
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
         setFpData(null);
         setHmData(null);
         setMosaicMeta(null);
+        setUploadStatus(`${t('missionLoadFail')}: ${error.message}`);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -244,6 +263,20 @@ export default function App() {
     return () => { active = false; };
   }, [imagePreviewMode, selectedImageMission, imageRevision, requestImagePreview, cancelImagePreview]);
 
+  // Image-mission footprints (camera positions and where each photo looked) for the map.
+  useEffect(() => {
+    setActiveImage(-1);
+    if (!selectedImageMission) {
+      setImageFpData(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    fetchImageFootprints(selectedImageMission, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setImageFpData(data); })
+      .catch(() => { if (!controller.signal.aborted) setImageFpData(null); });
+    return () => controller.abort();
+  }, [selectedImageMission, imageRevision]);
+
   async function loadDefaultImageMission() {
     setLoading(true);
     try {
@@ -264,11 +297,18 @@ export default function App() {
     await refreshImageMissions();
     const mid = missionData.mission_id;
     setSelectedImageMission(mid);
+    // Bumping the revision re-runs the image-mission effect, which renders the
+    // preview, even when the same mission ID was uploaded again. Requesting the
+    // preview here as well would start a second render that cancels the first.
     setImageRevision((revision) => revision + 1);
-    // Force the preview URL to rebuild even if the mission_id is unchanged
-    // (the useEffect on selectedImageMission won't fire when the value is the same)
-    requestImagePreview(mid, imagePreviewScale, imagePreviewMode);
     return missionData;
+  }
+
+  async function handleAddCamera(camera) {
+    await addCamera(camera);
+    // The server re-applied the camera to loaded photos; reload them and re-render.
+    await refreshImageMissions();
+    setImageRevision((revision) => revision + 1);
   }
 
   function handleReRender() {
@@ -381,12 +421,75 @@ export default function App() {
       const missionsData = await fetchMissions();
       setUploadStatus(`${t('uploadSucceed')} (${uploadData.total_rows})`);
       setMissions(missionsData);
-      setSelectedMission(missionsData[0]?.mission_id ?? '');
+      // Show what was just uploaded; otherwise keep the current mission if it still exists.
+      const uploaded = uploadData.missions?.find(id => missionsData.some(m => m.mission_id === id));
+      setSelectedMission(current => uploaded
+        ?? (missionsData.some(m => m.mission_id === current) ? current : (missionsData[0]?.mission_id ?? '')));
       setMissionRevision((revision) => revision + 1);
-    } catch {
-      setUploadStatus(t('uploadFail'));
+    } catch (error) {
+      if (error.detail?.code === 'needs_mapping') {
+        // Unknown CSV log: offer to create a format for it, then upload the same files again.
+        setFormatFlow({ step: 'ask', reason: 'unknown', filename: error.detail.filename, detail: error.detail, files: file });
+        setUploadStatus(t('uploadNeedsMapping'));
+      } else {
+        setUploadStatus(`${t('uploadFail')}: ${error.message}`);
+      }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function refreshFormats() {
+    try { setFormats(await fetchFormats()); } catch { /* the list stays as it was */ }
+  }
+
+  async function handleMappingSave(profile) {
+    const { files, replaces } = formatFlow;
+    const saved = await saveFormatProfile(replaces ? { ...profile, replaces } : profile);
+    setFormatFlow(null);
+    await refreshFormats();
+    if (files) {
+      await handleUpload(files);
+    } else {
+      setFormatStatus(`${lang === 'he' ? 'הפורמט נשמר' : 'Format saved'}: ${saved.profile?.name ?? profile.name}`);
+    }
+  }
+
+  function handleFormatConfirm() {
+    const { reason, detail, files, profile } = formatFlow;
+    setFormatFlow(reason === 'saved'
+      ? { step: 'map', mode: 'redefine', detail, replaces: profile.id, name: profile.name }
+      : { step: 'map', mode: files ? 'upload' : 'define', detail, files });
+  }
+
+  function handleFormatCancel() {
+    if (formatFlow?.files) setUploadStatus('');
+    setFormatFlow(null);
+  }
+
+  async function handleAddFormat(file) {
+    setFormatStatus('');
+    try {
+      const result = await inspectFormat(file);
+      if (result.status === 'new') {
+        // The user asked to add a format, so go straight to the columns.
+        setFormatFlow({ step: 'map', mode: 'define', detail: result.mapping });
+      } else {
+        setFormatFlow({ step: 'ask', reason: result.status, filename: result.filename,
+          profile: result.profile, format: result.format, detail: result.mapping });
+      }
+    } catch (error) {
+      setFormatStatus(error.message);
+    }
+  }
+
+  async function handleDeleteFormat(profileId) {
+    try {
+      await deleteFormatProfile(profileId);
+      await refreshFormats();
+      setFormatStatus('');
+    } catch (error) {
+      setFormatStatus(error.message);
     }
   }
 
@@ -408,6 +511,13 @@ export default function App() {
       setFeasibility(computeFeasibility(draftMission.waypoints, newDrone));
     }
   }, [draftMission]);
+
+  const handleDeleteCustomDrone = useCallback(async (droneId) => {
+    const data = await deleteCustomDrone(droneId);
+    setDrones(data.drones);
+    setSelectedDrone(null);
+    setFeasibility(null);
+  }, []);
 
   const handlePolygonDrawn = useCallback(async (polygonPoints) => {
     if (!polygonPoints) {
@@ -509,8 +619,47 @@ export default function App() {
         uploadStatus={uploadStatus}
       />
 
+      {formatFlow?.step === 'ask' && (
+        <FormatPrompt
+          prompt={formatFlow}
+          lang={lang}
+          onConfirm={['unknown', 'saved'].includes(formatFlow.reason) ? handleFormatConfirm : undefined}
+          onCancel={handleFormatCancel}
+        />
+      )}
+
+      {formatFlow?.step === 'map' && (
+        <ColumnMappingDialog
+          key={formatFlow.detail.filename}
+          request={formatFlow.detail}
+          lang={lang}
+          mode={formatFlow.mode}
+          initialName={formatFlow.name}
+          onSave={handleMappingSave}
+          onCancel={handleFormatCancel}
+        />
+      )}
+
       <div className="main">
         <Sidebar
+          telemetryMissions={missions}
+          onTelemetrySelect={setSelectedMission}
+          onTelemetryUpload={handleUpload}
+          telemetryStatus={uploadStatus}
+          formats={formats}
+          formatStatus={formatStatus}
+          onAddFormat={handleAddFormat}
+          onDeleteFormat={handleDeleteFormat}
+          onTelemetryDelete={async (id) => {
+            try {
+              const response = await fetch(`/upload/${encodeURIComponent(id)}`, { method: "DELETE" });
+              if (!response.ok) throw new Error("Delete failed");
+              const remaining = await fetchMissions();
+              setMissions(remaining);
+              setSelectedMission(current => remaining.some(m => m.mission_id === current) ? current : (remaining[0]?.mission_id ?? ""));
+              setMissionRevision(r => r + 1);
+            } catch (error) { setUploadStatus(error.message); }
+          }}
           fpData={fpData}
           hmData={hmData}
           layers={layers}
@@ -529,6 +678,7 @@ export default function App() {
           selectedDrone={selectedDrone}
           onDroneSelect={handleDroneSelect}
           onAddCustomDrone={handleAddCustomDrone}
+          onDeleteCustomDrone={handleDeleteCustomDrone}
           feasibility={feasibility}
           isFeasible={isFeasible}
           selectedMission={selectedMission}
@@ -546,6 +696,7 @@ export default function App() {
           imageExportJob={selectedImageMission ? buildImageExportJob(selectedImageMission, imagePreviewScale) : null}
           onLoadDefaultImageMission={loadDefaultImageMission}
           onUploadImageMission={handleImageMissionUpload}
+          onAddCamera={handleAddCamera}
           onReRender={handleReRender}
           task4ReferenceMeta={task4ReferenceMeta}
           task4ReferencePreviewUrl={task4ReferencePreviewUrl}
@@ -570,6 +721,9 @@ export default function App() {
           plannedMission={draftMission}
           onWaypointDragged={handleWaypointDragged}
           mapFocusPoint={mapFocusPoint}
+          imageFpData={imageFpData}
+          activeImage={activeImage}
+          onImageClick={setActiveImage}
         />
       </div>
     </>

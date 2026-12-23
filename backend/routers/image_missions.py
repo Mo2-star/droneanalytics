@@ -21,7 +21,8 @@ import shutil
 import tempfile
 import zipfile
 from backend.config import BASE_DIR, MAX_IMAGE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_FILES, TASK3_UPLOADS_DIR
-from backend.services.images import _build_compatible_image_stitcher, _crop_nonzero_border, _detect_clusters, _image_mosaic_projection_data, _image_row_to_footprint, _normalise_mission_id, _prepare_image_preview_inputs
+from image_alignment import needs_content_alignment
+from backend.services.images import _build_compatible_image_stitcher, _camera_summary, _crop_nonzero_border, _detect_clusters, _image_mosaic_projection_data, _image_row_to_footprint, _mosaic_placements, _normalise_mission_id, _prepare_image_preview_inputs
 from backend.services.telemetry import _build_projection_mosaic, _sanitize_for_json
 from backend.state import _image_missions, _image_preview_cache
 
@@ -152,7 +153,7 @@ async def upload_image_mission(
 async def list_image_missions():
     """List all loaded image missions (separate from CSV/SRT /missions)."""
     return [
-        {"mission_id": mid, "image_count": len(rows), "source": "exif"}
+        {"mission_id": mid, "image_count": len(rows), "source": "exif", "camera": _camera_summary(rows)}
         for mid, rows in _image_missions.items()
         if rows
     ]
@@ -192,18 +193,7 @@ async def get_image_mosaic_metadata(mission_id: str, image_width_px: int = 4928)
 
     from footprint_calculator import FootprintResult
 
-    footprints: list[FootprintResult] = []
-    for row in rows:
-        fp_dict = _image_row_to_footprint(row)
-        if fp_dict is None:
-            continue
-        corners = [GPSCoordinate(lat=c["lat"], lon=c["lon"]) for c in fp_dict["corners"]]
-        footprints.append(FootprintResult(
-            top_left=corners[0], top_right=corners[1],
-            bottom_right=corners[2], bottom_left=corners[3],
-            nadir=GPSCoordinate(lat=fp_dict["nadir"]["lat"], lon=fp_dict["nadir"]["lon"]),
-            ground_width_m=fp_dict["width_m"], ground_height_m=fp_dict["height_m"],
-        ))
+    footprints: list[FootprintResult] = [placement for _row, placement in _mosaic_placements(rows)]
 
     if not footprints:
         raise HTTPException(
@@ -451,6 +441,7 @@ async def get_image_mosaic_preview(
         camera_config,
         refine=refine,
         composite_mode="sharpest",
+        use_content_alignment=needs_content_alignment(rows),
         window_size=max(1, int(window_size)),
         window_stride=max(1, int(window_stride)),
         compute_window_mosaics=bool(use_window_merge),
@@ -553,6 +544,7 @@ async def export_image_mosaic(
         camera_config,
         refine=refine,
         composite_mode="sharpest",
+        use_content_alignment=needs_content_alignment(rows),
         window_size=max(1, int(window_size)),
         window_stride=max(1, int(window_stride)),
         compute_window_mosaics=bool(use_window_merge),
@@ -698,6 +690,7 @@ async def get_image_mosaic_debug(
         camera_config,
         refine=refine,
         composite_mode="sharpest",
+        use_content_alignment=needs_content_alignment(rows),
         window_size=max(1, int(window_size)),
         window_stride=max(1, int(window_stride)),
         compute_window_mosaics=True,
@@ -798,6 +791,7 @@ async def get_image_mosaic_preview_grouped(
             camera_config,
             refine=refine,
             composite_mode="sharpest",
+            use_content_alignment=needs_content_alignment(cluster_rows),
         ).stitch()
         cluster_pil_images.append(PILImage.fromarray(mosaic.image))
 

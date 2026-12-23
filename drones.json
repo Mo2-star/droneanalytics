@@ -1,0 +1,21 @@
+{
+  "_about": "Drones the mission planner offers. Speeds in km/h; max_flight_time_min is the manufacturer's maximum (the top of a range when one is given); the planner keeps 80% of it as the safe limit. Drones added from the dashboard are saved separately, in drones_custom.json.",
+  "drones": [
+    {"id": "mini-5-pro", "series": "Mini", "model": "DJI Mini 5 Pro", "cruise_speed_kmh": 43.0, "max_speed_kmh": 68.0, "max_flight_time_min": 52.0},
+    {"id": "mini-4-pro", "series": "Mini", "model": "DJI Mini 4 Pro", "cruise_speed_kmh": 43.0, "max_speed_kmh": 57.0, "max_flight_time_min": 45.0},
+    {"id": "mini-3-pro", "series": "Mini", "model": "DJI Mini 3 Pro", "cruise_speed_kmh": 36.0, "max_speed_kmh": 57.0, "max_flight_time_min": 51.0},
+    {"id": "mini-2-se", "series": "Mini", "model": "DJI Mini 2 SE", "cruise_speed_kmh": 36.0, "max_speed_kmh": 57.0, "max_flight_time_min": 31.0},
+    {"id": "mavic-4-pro", "series": "Mavic", "model": "DJI Mavic 4 Pro", "cruise_speed_kmh": 64.0, "max_speed_kmh": 90.0, "max_flight_time_min": 51.0},
+    {"id": "mavic-3-pro", "series": "Mavic", "model": "DJI Mavic 3 Pro", "cruise_speed_kmh": 54.0, "max_speed_kmh": 75.0, "max_flight_time_min": 43.0},
+    {"id": "mavic-3-classic", "series": "Mavic", "model": "DJI Mavic 3 Classic", "cruise_speed_kmh": 54.0, "max_speed_kmh": 75.0, "max_flight_time_min": 46.0},
+    {"id": "mavic-2-pro", "series": "Mavic", "model": "DJI Mavic 2 Pro", "cruise_speed_kmh": 50.0, "max_speed_kmh": 72.0, "max_flight_time_min": 31.0},
+    {"id": "air-3s", "series": "Air", "model": "DJI Air 3S", "cruise_speed_kmh": 43.0, "max_speed_kmh": 75.0, "max_flight_time_min": 45.0},
+    {"id": "air-3", "series": "Air", "model": "DJI Air 3", "cruise_speed_kmh": 43.0, "max_speed_kmh": 75.0, "max_flight_time_min": 46.0},
+    {"id": "air-2s", "series": "Air", "model": "DJI Air 2S", "cruise_speed_kmh": 54.0, "max_speed_kmh": 68.0, "max_flight_time_min": 31.0},
+    {"id": "inspire-3", "series": "Enterprise", "model": "DJI Inspire 3", "cruise_speed_kmh": 54.0, "max_speed_kmh": 94.0, "max_flight_time_min": 28.0},
+    {"id": "matrice-350-rtk", "series": "Enterprise", "model": "DJI Matrice 350 RTK", "cruise_speed_kmh": 54.0, "max_speed_kmh": 83.0, "max_flight_time_min": 55.0},
+    {"id": "mavic-3-enterprise", "series": "Enterprise", "model": "DJI Mavic 3 Enterprise", "cruise_speed_kmh": 54.0, "max_speed_kmh": 75.0, "max_flight_time_min": 45.0},
+    {"id": "avata-2", "series": "FPV", "model": "DJI Avata 2", "cruise_speed_kmh": 28.0, "max_speed_kmh": 97.0, "max_flight_time_min": 23.0},
+    {"id": "dji-fpv", "series": "FPV", "model": "DJI FPV", "cruise_speed_kmh": 54.0, "max_speed_kmh": 140.0, "max_flight_time_min": 20.0}
+  ]
+}

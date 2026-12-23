@@ -5,13 +5,21 @@ from fastapi import APIRouter
 from fastapi import File
 from fastapi import HTTPException
 from fastapi import UploadFile
+from fastapi.concurrency import run_in_threadpool
 from models import GPSCoordinate
-from pathlib import Path
 import csv
 import math
-from backend.services.telemetry import _build_projection_mosaic, _mosaic_projection_data, _parse_csv, _row_to_footprint
-from backend.config import MAX_CSV_UPLOAD_BYTES, MAX_HEATMAP_CELLS
-from backend.state import _missions
+from uuid import uuid4
+from backend.services.telemetry import _build_projection_mosaic, _mosaic_projection_data, _row_to_footprint
+from drone_formats import NeedsMapping, parse_telemetry
+from backend.config import (
+    MAX_CSV_UPLOAD_BYTES,
+    MAX_HEATMAP_CELLS,
+    MAX_STORED_TELEMETRY_ROWS,
+    MAX_TELEMETRY_BATCH_BYTES,
+    MAX_TELEMETRY_UPLOAD_FILES,
+)
+from backend.state import _format_profiles, _missions
 
 router = APIRouter()
 
@@ -26,6 +34,9 @@ async def list_missions():
         first = rows[0]
         result.append({
             "mission_id":   mid,
+            "file_id": first.get("_file_id"),
+            "filename": first.get("_filename"),
+            "original_mission_id": first.get("Mission_ID", mid),
             "drone_id":     first.get("Drone_ID", ""),
             "operator_id":  first.get("Operator_ID", ""),
             "from":         first.get("Takeoff_Location", ""),
@@ -289,32 +300,81 @@ async def project_gps_to_pixel(
     }
 
 
-@router.post("/upload")
-async def upload_csv(file: UploadFile = File(...)):
-    """Accept a CSV or SRT upload, parse it, and replace the in-memory dataset."""
-    filename = (file.filename or "").lower()
+async def _parse_upload(file: UploadFile) -> tuple[dict[str, list[dict]], int, str]:
+    """Read and parse one telemetry upload. Returns (missions, raw byte count, format id)."""
     raw = await file.read(MAX_CSV_UPLOAD_BYTES + 1)
     if len(raw) > MAX_CSV_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large (max 50 MB).")
-    content = raw.decode("utf-8", errors="replace")
+        raise HTTPException(status_code=413, detail=f"File too large (max {MAX_CSV_UPLOAD_BYTES // (1024 * 1024)} MB).")
     try:
-        if filename.endswith(".srt"):
-            from srt_parser import parse_srt
-            mission_id = Path(file.filename).stem.upper()
-            parsed = parse_srt(content, mission_id=mission_id)
-            if not any(parsed.values()):
-                raise ValueError("SRT contains no valid GPS telemetry.")
-        elif filename.endswith(".csv"):
-            parsed = _parse_csv(content)
-        else:
-            raise HTTPException(status_code=400, detail="Only CSV or SRT files are accepted.")
+        # Binary flight logs take a while to read; keep the server responsive meanwhile.
+        parsed, format_id = await run_in_threadpool(
+            parse_telemetry, file.filename or "", raw, _format_profiles.all())
+    except NeedsMapping as exc:
+        # The client shows a column-mapping form, saves it with POST /formats/profiles and retries.
+        raise HTTPException(status_code=400, detail=exc.payload) from exc
     except (ValueError, csv.Error) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _missions.clear()
-    _missions.update(parsed)
-    total = sum(len(v) for v in _missions.values())
-    return {
-        "status": "ok",
-        "missions": list(_missions.keys()),
-        "total_rows": total,
-    }
+    return parsed, len(raw), format_id
+
+
+@router.post("/upload")
+async def upload_csv(file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None)):
+    """Add one or more telemetry files (any registered format) to the in-memory store."""
+    incoming = ([file] if file else []) + (files or [])
+    if not incoming:
+        raise HTTPException(status_code=400, detail="Select at least one file.")
+    if len(incoming) > MAX_TELEMETRY_UPLOAD_FILES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Too many files (max {MAX_TELEMETRY_UPLOAD_FILES} per upload).",
+        )
+    pending = {}
+    batch_bytes = 0
+    files_info = []
+    # Validate the whole batch before changing the active dataset.
+    for item in incoming:
+        parsed, size, format_id = await _parse_upload(item)
+        batch_bytes += size
+        if batch_bytes > MAX_TELEMETRY_BATCH_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Upload too large (max {MAX_TELEMETRY_BATCH_BYTES // (1024 * 1024)} MB in total).",
+            )
+        file_id = uuid4().hex
+        files_info.append({"filename": item.filename, "format": format_id,
+                           "rows": sum(len(rows) for rows in parsed.values())})
+        for original, rows in parsed.items():
+            mid = original
+            if mid in _missions or mid in pending or '/' in mid:
+                mid = uuid4().hex
+            for row in rows:
+                row['_file_id'] = file_id
+                row['_filename'] = item.filename
+            pending[mid] = rows
+    # No await between these checks and the commit, so concurrent uploads can't interleave.
+    stored_rows = sum(len(rows) for rows in _missions.values())
+    new_rows = sum(len(rows) for rows in pending.values())
+    if stored_rows + new_rows > MAX_STORED_TELEMETRY_ROWS:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"Telemetry store is full ({stored_rows:,} of {MAX_STORED_TELEMETRY_ROWS:,} rows used, "
+                f"this upload adds {new_rows:,}). Delete some files and try again."
+            ),
+        )
+    for mid in list(pending):
+        if mid in _missions:
+            pending[uuid4().hex] = pending.pop(mid)
+    _missions.update(pending)
+    return {"status": "ok", "missions": list(pending), "total_rows": sum(map(len, pending.values())),
+            "files": files_info}
+
+
+@router.delete("/upload/{file_id}")
+async def delete_upload(file_id: str):
+    ids = [mid for mid, rows in _missions.items() if rows and rows[0].get('_file_id') == file_id]
+    if not ids:
+        raise HTTPException(status_code=404, detail="File not found.")
+    for mid in ids:
+        del _missions[mid]
+    return {"status": "ok", "missions": ids}

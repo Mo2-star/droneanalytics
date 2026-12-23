@@ -46,6 +46,17 @@ from models import CameraConfig, DroneTelemetry, GPSCoordinate, GimbalMode
 # Result dataclass
 # ---------------------------------------------------------------------------
 
+def dji_pitch_to_calculator(dji_pitch: float) -> float:
+    """
+    ממיר זווית pitch של DJI למוסכמה של FootprintCalculator.
+
+    DJI:         −90° = ישר למטה, 0° = אופק
+    Calculator:    0° = ישר למטה, 90° = אופק, חיובי = הטיה קדימה
+    """
+    if not math.isfinite(dji_pitch):
+        raise ValueError(f"gimbal pitch must be finite, got {dji_pitch}")
+    return 90.0 + dji_pitch
+
 @dataclass
 class FootprintResult:
     """
@@ -70,6 +81,7 @@ class FootprintResult:
     nadir:        GPSCoordinate
     ground_width_m:  float
     ground_height_m: float
+    truncated: bool = False  # True when the far edge was clipped at max_range_m
 
     @property
     def corners(self) -> list[GPSCoordinate]:
@@ -112,8 +124,17 @@ class FootprintCalculator:
     # WGS-84 approximation: metres per degree of latitude (constant globally)
     METRES_PER_LAT_DEG: float = 111_320.0
 
-    def __init__(self, telemetry: DroneTelemetry) -> None:
+    def __init__(
+        self, telemetry: DroneTelemetry, max_range_m: Optional[float] = None
+    ) -> None:
+        """
+        max_range_m — oblique only. When set, footprint edges further than this
+        horizontal distance from the drone (including edges past the horizon)
+        are clipped to it and the result is marked truncated=True. When None,
+        a footprint that reaches the horizon raises ValueError.
+        """
         self._tel = telemetry
+        self._max_range_m = max_range_m
 
     # ------------------------------------------------------------------
     # Public API
@@ -226,7 +247,13 @@ class FootprintCalculator:
         Cross-heading axis (East before rotation):
           half_w    = H × tan(fov_h/2)            (same as nadir)
 
-        Raises ValueError if pitch + fov_v/2 ≥ 90° (camera looks past the horizon).
+        Horizon handling
+        ----------------
+        Without max_range_m: raises ValueError if an edge reaches the horizon
+        (pitch ± fov_v/2 at or beyond ±90°) — the footprint is unbounded.
+        With max_range_m: edges are clipped to ±max_range_m and the result is
+        marked truncated=True. Raises ValueError only if the whole view lies
+        beyond the horizon (no ground in frame at all).
         """
         drone_pos   = self._tel.position
         altitude_m  = drone_pos.alt
@@ -235,15 +262,39 @@ class FootprintCalculator:
         pitch       = camera.gimbal_pitch       # degrees; 0 = nadir, positive = forward
         half_angle_v = camera.fov_v / 2.0
 
-        if pitch + half_angle_v >= 90.0:
-            raise ValueError(
-                f"gimbal_pitch ({pitch}°) + fov_v/2 ({half_angle_v}°) >= 90°: "
-                "camera looks past or at the horizon — footprint is unbounded."
-            )
+        def edge_distance(angle_deg: float) -> float:
+            """Horizontal distance to where a ray at angle_deg from vertical hits the ground."""
+            if angle_deg >= 90.0:
+                return math.inf
+            if angle_deg <= -90.0:
+                return -math.inf
+            return altitude_m * math.tan(math.radians(angle_deg))
 
         # Along-heading distances from the nadir point (metres)
-        near_dist_m = altitude_m * math.tan(math.radians(pitch - half_angle_v))
-        far_dist_m  = altitude_m * math.tan(math.radians(pitch + half_angle_v))
+        near_dist_m = edge_distance(pitch - half_angle_v)
+        far_dist_m  = edge_distance(pitch + half_angle_v)
+
+        if pitch - half_angle_v >= 90.0 or pitch + half_angle_v <= -90.0:
+            raise ValueError(
+                f"gimbal_pitch ({pitch}°) with fov_v ({camera.fov_v}°): "
+                "the whole view is above the horizon — no ground in frame."
+            )
+
+        truncated = False
+        if self._max_range_m is None:
+            if math.isinf(near_dist_m) or math.isinf(far_dist_m):
+                raise ValueError(
+                    f"gimbal_pitch ({pitch}°) + fov_v/2 ({half_angle_v}°) >= 90°: "
+                    "camera looks past or at the horizon — footprint is unbounded."
+                )
+        else:
+            limit = self._max_range_m
+            clipped_near = max(-limit, min(limit, near_dist_m))
+            clipped_far  = max(-limit, min(limit, far_dist_m))
+            truncated = (clipped_near != near_dist_m) or (clipped_far != far_dist_m)
+            near_dist_m, far_dist_m = clipped_near, clipped_far
+            if far_dist_m <= near_dist_m:
+                raise ValueError("Footprint lies entirely beyond max_range_m.")
 
         # Cross-heading half-width (same as nadir)
         half_w_m = altitude_m * math.tan(math.radians(camera.fov_h / 2.0))
@@ -262,8 +313,8 @@ class FootprintCalculator:
         theta = math.radians(heading_deg)
         cos_t, sin_t = math.cos(theta), math.sin(theta)
         R = np.array([
-            [ cos_t, -sin_t],
-            [ sin_t,  cos_t],
+            [ cos_t, sin_t],
+            [ -sin_t,  cos_t],
         ])
         rotated_en = (R @ raw_corners_en.T).T
 
@@ -289,6 +340,7 @@ class FootprintCalculator:
             nadir        = nadir,
             ground_width_m  = 2.0 * half_w_m,
             ground_height_m = far_dist_m - near_dist_m,  # along-heading extent
+            truncated       = truncated,
         )
 
     def _validate(self) -> None:
@@ -303,6 +355,46 @@ class FootprintCalculator:
                 raise ValueError(
                     f"Camera {fov_name} must be in (0°, 180°), got {fov_val}°."
                 )
+
+
+# ---------------------------------------------------------------------------
+# Where the camera was pointing
+# ---------------------------------------------------------------------------
+
+def look_at_point(
+    position: GPSCoordinate,
+    yaw_deg: float,
+    calc_pitch_deg: float,
+    max_range_m: Optional[float] = None,
+) -> Optional[GPSCoordinate]:
+    """
+    הנקודה על הקרקע שבמרכז התמונה.
+
+    המרחק האופקי מהרחפן = גובה × tan(pitch), בכיוון yaw (0=צפון, 90=מזרח).
+    pitch במוסכמת המחשבון (0 = ישר למטה). מחזיר None אם המצלמה מסתכלת
+    לאופק או מעליו — אין נקודת חיתוך עם הקרקע. אם max_range_m מוגדר,
+    המרחק נחתך אליו.
+    """
+    if not (math.isfinite(yaw_deg) and math.isfinite(calc_pitch_deg)):
+        return None
+    if abs(calc_pitch_deg) >= 90.0:
+        return None
+
+    dist_m = position.alt * math.tan(math.radians(calc_pitch_deg))
+    if max_range_m is not None:
+        dist_m = max(-max_range_m, min(max_range_m, dist_m))
+
+    yaw     = math.radians(yaw_deg)
+    east_m  = dist_m * math.sin(yaw)
+    north_m = dist_m * math.cos(yaw)
+
+    m_per_lat = FootprintCalculator.METRES_PER_LAT_DEG
+    m_per_lon = m_per_lat * math.cos(math.radians(position.lat))
+    return GPSCoordinate(
+        lat=position.lat + north_m / m_per_lat,
+        lon=position.lon + east_m / m_per_lon,
+        alt=0.0,
+    )
 
 
 # ---------------------------------------------------------------------------

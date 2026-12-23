@@ -505,3 +505,97 @@ class TestGroupedPreviewRoute:
         result_img = PILImage.open(_io.BytesIO(resp.content))
         # 2 panels of width 8 + 10 px gap = 26 px total
         assert result_img.width == 8 + 10 + 8
+
+
+# ---------------------------------------------------------------------------
+# Camera FOV, capture time and per-image altitude from the file itself
+# ---------------------------------------------------------------------------
+
+from exif_loader import _camera_from_exif, _capture_time, _extract_relative_altitude  # noqa: E402
+
+
+class TestCameraFromExif:
+    def test_phantom4pro_from_35mm_focal(self):
+        # DJI Phantom 4 Pro: 24 mm equivalent, 84 deg diagonal, 5472x3648.
+        cam = _camera_from_exif({0xA405: 24}, (5472, 3648))
+        assert cam["fov_h"] == pytest.approx(73.7, abs=0.1)
+        assert cam["fov_v"] == pytest.approx(53.1, abs=0.1)
+        assert (cam["width_px"], cam["height_px"]) == (5472, 3648)
+        assert cam["camera_source"] == "focal_35mm"
+
+    def test_ricoh_gr_ii_keeps_documented_constants(self):
+        cam = _camera_from_exif({0x0110: "GR II", 0xA405: 28}, (4928, 3264))
+        assert cam["fov_h"] == pytest.approx(RICOH_GR_II_FOV_H)
+        assert cam["fov_v"] == pytest.approx(RICOH_GR_II_FOV_V)
+        assert cam["camera_source"] == "model"
+
+    def test_no_lens_info_falls_back_to_defaults(self):
+        cam = _camera_from_exif({}, (4000, 3000))
+        assert cam["fov_h"] == pytest.approx(RICOH_GR_II_FOV_H)
+        assert cam["width_px"] == 4000          # real size is still used
+        assert cam["camera_source"] == "default"
+
+    def test_unreadable_size_uses_default_size(self):
+        cam = _camera_from_exif({}, (0, 0))
+        assert (cam["width_px"], cam["height_px"]) == (RICOH_GR_II_W_PX, RICOH_GR_II_H_PX)
+
+
+class TestCaptureMetadata:
+    def test_capture_time_from_datetime_original(self):
+        assert _capture_time({0x9003: "2022:05:25 12:25:54\x00"}) == "2022:05:25 12:25:54"
+        assert _capture_time({}) == ""
+
+    def test_relative_altitude_attribute_and_element(self):
+        assert _extract_relative_altitude(b'drone-dji:RelativeAltitude="+50.02"') == pytest.approx(50.02)
+        assert _extract_relative_altitude('<drone-dji:RelativeAltitude>35.5</drone-dji:RelativeAltitude>') == pytest.approx(35.5)
+
+    def test_relative_altitude_missing_or_not_positive(self):
+        assert _extract_relative_altitude(None) is None
+        assert _extract_relative_altitude('drone-dji:RelativeAltitude="-3.0"') is None
+
+
+def _write_drone_jpg(path: Path, *, xmp: str | None, focal_35mm: int | None, gps_time: bool):
+    """Small real JPEG with GPS EXIF, optional lens info and optional DJI XMP."""
+    import struct
+    from PIL import Image
+    exif = Image.Exif()
+    gps = {1: "N", 2: (47.0, 38.0, 35.0), 3: "E", 4: (16.0, 28.0, 32.0), 6: 513.0}
+    if gps_time:
+        gps.update({7: (10.0, 25.0, 54.0), 29: "2022:05:25"})
+    exif[0x8825] = gps
+    exif[0x010F] = "Autel Robotics"
+    exif[0x0110] = "XT705"
+    exif_ifd = {0x9003: "2022:05:25 12:25:54"}
+    if focal_35mm:
+        exif_ifd[0xA405] = focal_35mm
+    exif[0x8769] = exif_ifd
+    Image.new("RGB", (600, 400), (90, 120, 80)).save(path, "JPEG", exif=exif.tobytes())
+    if xmp:
+        payload = b"http://ns.adobe.com/xap/1.0/\x00" + xmp.encode()
+        data = path.read_bytes()
+        path.write_bytes(data[:2] + b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload + data[2:])
+
+
+class TestLoadImageDirCameraMetadata:
+    XMP = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           '<rdf:Description xmlns:drone-dji="http://www.dji.com/drone-dji/1.0/" drone-dji:RelativeAltitude="+50.02" '
+           'drone-dji:GimbalPitchDegree="-45.00" drone-dji:GimbalYawDegree="-117.33"/></rdf:RDF></x:xmpmeta>')
+
+    def test_drone_photo_uses_its_own_camera_time_and_altitude(self, tmp_path):
+        _write_drone_jpg(tmp_path / "MAX_0001.JPG", xmp=self.XMP, focal_35mm=29, gps_time=False)
+        (row,) = load_image_dir(tmp_path, agl_m=110.0)
+        assert (row["width_px"], row["height_px"]) == (600, 400)
+        assert row["camera_source"] == "focal_35mm"
+        assert row["fov_h"] == pytest.approx(63.7, abs=0.2)
+        assert row["timestamp"] == "2022:05:25 12:25:54"
+        assert row["agl_m"] == pytest.approx(50.02)
+        assert row["agl_source"] == "xmp"
+        assert row["gimbal_pitch"] == pytest.approx(-45.0)
+
+    def test_gps_time_wins_and_supplied_agl_is_the_fallback(self, tmp_path):
+        _write_drone_jpg(tmp_path / "IMG_0001.JPG", xmp=None, focal_35mm=None, gps_time=True)
+        (row,) = load_image_dir(tmp_path, agl_m=110.0)
+        assert row["timestamp"] == "2022:05:25 10:25:54Z"
+        assert row["agl_m"] == pytest.approx(110.0)
+        assert row["agl_source"] == "supplied"
+        assert row["camera_source"] == "default"

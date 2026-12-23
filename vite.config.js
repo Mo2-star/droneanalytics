@@ -4,13 +4,15 @@ import react from '@vitejs/plugin-react';
 const backendTarget = 'http://127.0.0.1:8000';
 const BACKEND_PREFIXES = [
   'missions', 'mission', 'image_missions', 'image_mission',
-  'task4', 'upload', 'plan_mission', 'flight_params', 'drones', 'jobs',
+  'task4', 'upload', 'plan_mission', 'flight_params', 'drones', 'jobs', 'live',
+  'formats', 'cameras',
 ];
 
 function makeProxy(target) {
   return {
     target,
     changeOrigin: true,
+    ws: true, // the live drone stream is a WebSocket
     configure(proxy) {
       proxy.on('error', () => {
         // Backend not ready yet — suppress the default ECONNREFUSED console noise.
