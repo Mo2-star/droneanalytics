@@ -4,17 +4,22 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const api = vi.hoisted(() => Object.fromEntries(`createCustomDrone fetchDrones fetchImageMissions fetchImageMosaic fetchMissionData fetchMissions fetchTask4Reference planMission recommendFlightParams projectGpsToPixel projectPixelToGps uploadTask4Reference uploadImageMissionFiles uploadMissionCsv saveFormatProfile fetchFormats inspectFormat deleteFormatProfile`.split(' ').map(name => [name, vi.fn()])));
 vi.mock('../../dashboard/src/services/api', () => api);
+const mapAPI = vi.hoisted(() => ({listMaps: vi.fn()}));
+vi.mock('../../dashboard/src/services/maps', () => ({
+  ...mapAPI, MAP_STYLES: ['light', 'dark', 'satellite', 'terrain'], uploadMap: vi.fn(), removeMap: vi.fn()
+}));
 vi.mock('../../dashboard/src/components/Header', () => ({ default: (props) => <div>
   <select id="missions" value={props.selectedMission} onChange={event => props.onMissionChange(event.target.value)}>
     <option value="" />{props.missions.map(m => <option key={m.mission_id} value={m.mission_id}>{m.mission_id}</option>)}
   </select>
+  <button id="osm-choice" disabled={!props.onlineMapAllowed} onClick={() => props.onMapStyleChange('osm-online')}>Online map</button>
   <button id="upload" onClick={() => props.onUpload(new File(['csv'], 'mission.csv'))}>Upload</button>
 </div> }));
 vi.mock('../../dashboard/src/components/Sidebar/Sidebar', () => ({ default: (props) => <div>
   <button id="add-format" onClick={() => props.onAddFormat(new File(['x'], 'sample.csv'))} />
   <output id="format-status">{props.formatStatus}</output>
 </div> }));
-vi.mock('../../dashboard/src/components/MapContainer', () => ({ default: ({ fpData }) => <output id="map-data">{fpData?.mission_id}:{fpData?.count}</output> }));
+vi.mock('../../dashboard/src/components/MapContainer', () => ({ default: ({ fpData, mapStyle }) => <><output id="map-data">{fpData?.mission_id}:{fpData?.count}</output><output id="map-style">{mapStyle}</output></> }));
 vi.mock('../../dashboard/src/hooks/useLanguage', () => {
   const t = key => key;
   return { useLanguage: () => ({ lang: 'en', t, toggleLang: () => {} }) };
@@ -27,6 +32,7 @@ const response = (mission_id, count) => ({ footprints: { mission_id, count }, he
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   for (const method of Object.values(api)) method.mockReset();
+  mapAPI.listMaps.mockReset().mockResolvedValue({layers: [], offline_only: true});
   api.fetchMissions.mockResolvedValue([{ mission_id: 'M1' }, { mission_id: 'M2' }]);
   api.fetchDrones.mockResolvedValue({ drones: [] });
   api.fetchImageMissions.mockResolvedValue([]);
@@ -178,4 +184,22 @@ test('a successful upload selects the first uploaded mission', async () => {
   await act(async () => container.querySelector('#upload').click());
   expect(container.querySelector('#missions').value).toBe('NEW');
   expect(container.querySelector('#map-data').textContent).toBe('NEW:3');
+});
+
+
+test('normal launch permits explicit OSM selection but starts on the local grid', async () => {
+  mapAPI.listMaps.mockResolvedValue({layers: [], offline_only: false});
+  await act(async () => root.render(<App />));
+  expect(container.querySelector('#map-style').textContent).toBe('demo');
+  expect(container.querySelector('#osm-choice').disabled).toBe(false);
+  await act(async () => container.querySelector('#osm-choice').click());
+  expect(container.querySelector('#map-style').textContent).toBe('osm-online');
+});
+
+test('strict offline launch leaves online maps disabled', async () => {
+  await act(async () => root.render(<App />));
+  expect(container.querySelector('#map-style').textContent).toBe('demo');
+  expect(container.querySelector('#osm-choice').disabled).toBe(true);
+  await act(async () => container.querySelector('#osm-choice').click());
+  expect(container.querySelector('#map-style').textContent).toBe('demo');
 });

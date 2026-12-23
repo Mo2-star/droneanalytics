@@ -47,5 +47,9 @@ async def serve_dashboard():
     html_path = DIST_DIR / "index.html"
     if not html_path.exists():
         raise HTTPException(status_code=404, detail="Dashboard not built yet. Please run 'npm run build'.")
-    return HTMLResponse(html_path.read_text(encoding="utf-8"))
+    headers = {"Referrer-Policy": "strict-origin-when-cross-origin"}
+    if maps.offline_only():
+        # Defense in depth: block remote basemap images even if the client is stale.
+        headers["Content-Security-Policy"] = "img-src 'self' data: blob:"
+    return HTMLResponse(html_path.read_text(encoding="utf-8"), headers=headers)
 # DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

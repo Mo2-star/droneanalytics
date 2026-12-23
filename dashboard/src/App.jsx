@@ -3,6 +3,8 @@ import ColumnMappingDialog from './components/ColumnMappingDialog';
 import FormatPrompt from './components/FormatPrompt';
 import Header from './components/Header';
 import MapContainer from './components/MapContainer';
+import OfflineMapManager from './components/OfflineMapManager';
+import { listMaps } from './services/maps';
 import Sidebar from './components/Sidebar/Sidebar';
 import { useLanguage } from './hooks/useLanguage';
 import { useTheme } from './hooks/useTheme';
@@ -78,6 +80,26 @@ export default function App() {
   const [activeWaypoint, setActiveWaypoint] = useState(-1);
   const [layers, setLayers] = useState(DEFAULT_LAYER_VISIBILITY);
   const [mapStyle, setMapStyle] = useState('demo');
+  const [mapCatalog, setMapCatalog] = useState(null);
+  const [mapCatalogError, setMapCatalogError] = useState('');
+  const [mapManagerOpen, setMapManagerOpen] = useState(false);
+  const [mapCoverage, setMapCoverage] = useState(null);
+  const refreshMaps = useCallback(async () => {
+    try { setMapCatalog(await listMaps()); setMapCatalogError(''); }
+    catch (error) { setMapCatalog(null); setMapCatalogError(error.message || 'Local map server unavailable'); }
+  }, []);
+  useEffect(() => { refreshMaps(); }, [refreshMaps]);
+  const showMapCoverage = useCallback(layer => {
+    setMapStyle(layer.style);
+    setMapCoverage({ bounds: layer.bounds });
+  }, []);
+  const onlineMapAllowed = mapCatalog?.offline_only === false;
+  const changeMapStyle = useCallback(style => {
+    if (style === 'osm-online' && !onlineMapAllowed) return;
+    setMapStyle(style);
+  }, [onlineMapAllowed]);
+  const localMap = mapCatalog?.layers?.find(layer => layer.style === mapStyle);
+
 
   const [savedMission, setSavedMission] = useState(null);
   const [draftMission, setDraftMission] = useState(null);
@@ -611,7 +633,9 @@ export default function App() {
         mapStyle={mapStyle}
         onLangToggle={toggleLang}
         onThemeToggle={toggleTheme}
-        onMapStyleChange={setMapStyle}
+        onMapStyleChange={changeMapStyle}
+        onlineMapAllowed={onlineMapAllowed}
+        onOpenMapManager={() => { setMapManagerOpen(true); refreshMaps(); }}
         missions={missions}
         selectedMission={selectedMission}
         onMissionChange={setSelectedMission}
@@ -619,6 +643,11 @@ export default function App() {
         uploadStatus={uploadStatus}
       />
 
+      {mapManagerOpen && (
+        <OfflineMapManager lang={lang} catalog={mapCatalog} error={mapCatalogError}
+          onRefresh={refreshMaps}
+          onClose={() => setMapManagerOpen(false)} onShowMap={showMapCoverage} />
+      )}
       {formatFlow?.step === 'ask' && (
         <FormatPrompt
           prompt={formatFlow}
@@ -715,6 +744,10 @@ export default function App() {
           lang={lang}
           t={t}
           mapStyle={mapStyle}
+          localMap={localMap}
+          onlineMapAllowed={onlineMapAllowed}
+          mapCoverage={mapCoverage}
+          onOpenMapManager={() => { setMapManagerOpen(true); refreshMaps(); }}
           activeWaypoint={activeWaypoint}
           onWaypointClick={handleWaypointClick}
           onPolygonDrawn={handlePolygonDrawn}
@@ -729,4 +762,3 @@ export default function App() {
     </>
   );
 }
-// DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

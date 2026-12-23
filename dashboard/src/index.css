@@ -1176,3 +1176,43 @@ html[dir="rtl"] .leaflet-popup-content { direction: rtl; text-align: right; }
 }
 
 .telemetry-formats-list button:hover { color: #f87171; }
+
+/* Offline map manager */
+.offline-map-backdrop {
+  position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center;
+  padding: 18px; background: rgba(8, 15, 30, .72);
+}
+.offline-map-dialog {
+  width: min(840px, 100%); max-height: 90vh; overflow: auto;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 16px; padding: 22px; display: grid; gap: 16px;
+  box-shadow: 0 24px 80px rgba(0,0,0,.3); font-size: 14px;
+}
+.offline-map-heading, .offline-map-mode, .offline-map-item-heading, .offline-map-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.offline-map-heading p, .offline-map-item small, .offline-map-help small { color: var(--muted); }
+.offline-map-heading h2 { margin-bottom: 5px; font-size: 23px; }
+.offline-map-mode { justify-content: flex-start; }
+.offline-map-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.offline-map-item {
+  display: grid; align-content: start; gap: 7px; min-width: 0;
+  border: 1px solid var(--border); background: var(--card); padding: 14px; border-radius: 10px; overflow-wrap: anywhere;
+}
+.offline-map-item-heading strong { font-size: 16px; }
+.map-ready { color: #16954a; font-weight: 600; }
+.map-missing { color: var(--muted); font-size: 12px; }
+.offline-map-error { color: var(--red) !important; }
+.offline-map-import { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.offline-map-import h3 { flex-basis: 100%; font-size: 17px; }
+.offline-map-import input { max-width: 100%; }
+.offline-map-help { border-top: 1px solid var(--border); padding-top: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.offline-map-help summary { cursor: pointer; font-weight: 600; }
+.offline-map-help ul { margin-inline-start: 24px; }
+.offline-map-help a { color: var(--accent); }
+.offline-map-notice {
+  position: absolute; z-index: 950; top: 12px; left: 50%; transform: translateX(-50%);
+  max-width: 85%; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 9px; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px;
+}
+@media (max-width: 600px) { .offline-map-grid { grid-template-columns: 1fr; } .offline-map-dialog { padding: 14px; } }

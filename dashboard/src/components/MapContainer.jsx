@@ -52,6 +52,10 @@ export default function MapContainer({
   lang,
   t,
   mapStyle,
+  localMap,
+  onlineMapAllowed = false,
+  mapCoverage,
+  onOpenMapManager,
   activeWaypoint,
   onWaypointClick,
   onPolygonDrawn,
@@ -77,6 +81,7 @@ export default function MapContainer({
 
   // Hint shown in the map when the route is too large for full interactive editing
   const [routeHint, setRouteHint] = useState(null);
+  const [missingTiles, setMissingTiles] = useState(false);
 
   // ── Initialize map once ─────────────────────────────────────────
   useEffect(() => {
@@ -179,13 +184,40 @@ export default function MapContainer({
     const map = mapRef.current;
     if (!map) return;
 
-    const nextBaseLayer = createBaseTileLayer(mapStyle);
     if (baseTileLayerRef.current) {
       map.removeLayer(baseTileLayerRef.current);
+      baseTileLayerRef.current = null;
     }
+    setMissingTiles(false);
+    if (mapStyle === 'none') return;
+    const online = mapStyle === 'osm-online';
+    if (online ? !onlineMapAllowed : !localMap?.available) return;
+    const nextBaseLayer = online
+      ? L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 24,
+          maxNativeZoom: 19,
+          noWrap: true,
+          referrerPolicy: 'strict-origin-when-cross-origin',
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
+        })
+      : L.tileLayer(`/tiles/${mapStyle}/{z}/{x}/{y}?v=${encodeURIComponent(localMap.revision)}`, {
+          maxZoom: 24,
+          minNativeZoom: localMap.min_zoom,
+          maxNativeZoom: localMap.max_zoom,
+          noWrap: true,
+          attribution: escapeHtml(localMap.attribution || localMap.name || 'Local map'),
+        });
+    nextBaseLayer.on('loading', () => setMissingTiles(false));
+    nextBaseLayer.on('tileerror', () => setMissingTiles(true));
     nextBaseLayer.addTo(map);
     baseTileLayerRef.current = nextBaseLayer;
-  }, [mapStyle]);
+  }, [mapStyle, localMap, onlineMapAllowed]);
+
+  useEffect(() => {
+    if (!mapCoverage || !mapRef.current) return;
+    const [west, south, east, north] = mapCoverage.bounds;
+    mapRef.current.fitBounds([[south, west], [north, east]], { maxZoom: 16 });
+  }, [mapCoverage]);
 
   // ── Live drone: marker, trail, current view and covered area ────
   // Updated straight from the live store (about 4 times a second), without
@@ -560,6 +592,23 @@ export default function MapContainer({
   return (
     <div id="map" style={{ position: 'relative' }}>
       <div ref={mapDivRef} style={{ width: '100%', height: '100%' }} />
+      {mapStyle === 'osm-online' && (
+        <div className="offline-map-notice" role="status">
+          {!onlineMapAllowed
+            ? (lang === 'he' ? 'מפת אונליין אינה זמינה במצב זה' : 'Online map is unavailable in this mode')
+            : missingTiles
+              ? (lang === 'he' ? 'אין גישה למפת OpenStreetMap. בדקו את החיבור או בחרו מפה מקומית.' : 'OpenStreetMap is not reachable. Check your connection or choose a local map.')
+              : (lang === 'he' ? 'OpenStreetMap אונליין – האזור המוצג נשלח לספק המפה' : 'OpenStreetMap online – the viewed area is shared with the map provider')}
+        </div>
+      )}
+      {mapStyle !== 'none' && mapStyle !== 'osm-online' && (!localMap?.available || missingTiles) && (
+        <div className="offline-map-notice" role="status">
+          {localMap?.available
+            ? (lang === 'he' ? 'חלק מהאזור אינו מכוסה במפה המקומית' : 'Some tiles are outside the local map coverage')
+            : (lang === 'he' ? 'השכבה אינה מותקנת – המפה המקומית ריקה' : 'Local map not installed – no basemap')}
+          {onOpenMapManager && <button type="button" className="theme-toggle" onClick={onOpenMapManager}>{lang === 'he' ? 'ניהול מפות' : 'Manage maps'}</button>}
+        </div>
+      )}
       {routeHint && (
         <div style={{
           position: 'absolute',
@@ -620,20 +669,6 @@ function makeWpMarker(coord, idx, total, draggable, onDragged) {
   }
 
   return marker;
-}
-
-function createBaseTileLayer(mapStyle) {
-  if (mapStyle === 'none') return L.layerGroup();
-  // All tiles are requested from the local FastAPI backend. No online fallback.
-  const allowed = ['demo', 'light', 'dark', 'satellite', 'terrain'];
-  const style = allowed.includes(mapStyle) ? mapStyle : 'demo';
-  return L.tileLayer(`/tiles/${style}/{z}/{x}/{y}`, {
-    maxZoom: 22,
-    maxNativeZoom: style === 'demo' ? 12 : 18,
-    attribution: style === 'demo'
-      ? 'Offline coordinate grid (not street or satellite data)'
-      : 'Locally installed map data – see map package license',
-  });
 }
 
 function addLabel(layerGroup, pos, text, color) {
@@ -770,4 +805,3 @@ function makePopup(fp, idx, t) {
     <b>${t('pSec')}</b>  ${alerts}
   `;
 }
-// DRONEANALYTICS_OFFLINE_INTEGRATION_20261212

@@ -1,25 +1,21 @@
 # DroneAnalytics — offline Windows edition
 
 This integration keeps the current GitHub code (including live MAVLink and camera
-features), replaces **all external basemap URLs** with local raster MBTiles,
+features), uses local raster MBTiles by default, with an explicit OpenStreetMap online option during a normal launch,
 and adds a Windows installer workflow. Running the application does not require
 an internet connection. A physical MAVLink connection to a drone may still use
 an isolated local network or UDP/TCP and is not the same as internet access.
 
-## 1. Apply to a fresh Git checkout
+## 1. Get the source
 
-Download `DroneAnalytics_Offline_Upgrade.zip`, extract beside the repo and run:
+Clone this repository (or pull the branch that includes Offline Map Manager):
 
 ```powershell
-git clone git@github.com:leadspotting/droneanalytics.git
+git clone https://github.com/Mo2-star/droneanalytics.git
 cd droneanalytics
-git switch -c feature/offline-edition
-python ..\DroneAnalytics_Offline_Upgrade\apply_offline.py .
 ```
 
-Inspect `git diff`, run tests, commit, then push and create a PR. The integration
-script refuses to overwrite any conflicting new files, and checks source
-anchors before editing. It does not push anything automatically.
+See [OFFLINE_MAPS.md](OFFLINE_MAPS.md) for the map manager and conversion guide.
 
 ## 2. Build the installer (on an internet-connected Windows development PC)
 
@@ -30,8 +26,7 @@ The resulting file is **`release/DroneAnalytics_Setup.exe`**.
 The build automatically produces `maps/demo.mbtiles`, a *coordinate-grid*
 background covering northern and central Israel, not roads or imagery.
 This permits offline testing even if no real map packages are supplied.
-Add licensed raster datasets as `maps/street.mbtiles`, `maps/dark.mbtiles`,
-`maps/satellite.mbtiles`, or `maps/terrain.mbtiles` before building.
+Optionally add licensed raster packages before building; otherwise import them directly into the installed application. For a portable ZIP instead, run `BUILD_OFFLINE_PACKAGE.bat`; it creates `release/DroneAnalytics_Offline_Windows.zip`.
 
 ## 3. GitHub Actions automated setup.exe
 
@@ -47,14 +42,15 @@ so it needs internet/build services; the resulting installer runs offline.
   `http://127.0.0.1:8000` and opens the dashboard in a local browser.
 - Choose Map > **Offline grid** to show sample grid tiles, or choose light,
   dark, satellite, terrain if real MBTiles were installed.
+- Use **Maps · Offline** to import, inspect, replace or remove licensed local map packages. Imports are validated before replacement.
 - Choose Map > **No basemap** to show GPS tracks, coverage and overlays
   without geographical tiles.
-- No public internet tile requests occur. When map coverage is missing,
-  Leaflet shows blank background; it will **not** use a network fallback.
+- Select **OpenStreetMap Online** only when connected to the internet. Its tile requests reveal the viewed map area to the provider.
+- Local styles never fall back to an internet tile provider. Choose the installed **DroneAnalytics (Offline Only)** shortcut or `RUN_OFFLINE.bat` to disable online map requests completely. The normal shortcut can select online or local maps.
 - Uploaded telemetry and image mission registrations are snapshotted to
   `%LOCALAPPDATA%\DroneAnalytics\offline_state.sqlite3` after successful
-  uploads; uploaded image files and live command logs are also stored under
-  `%LOCALAPPDATA%\DroneAnalytics`. Back these up.
+  uploads; live command logs are stored under
+  `%LOCALAPPDATA%\DroneAnalytics`. Back these up separately from the map directory.
 - Set `DRONE_MAPS_DIR` to a local directory for removable map packages.
 - Set `DRONE_DATA_DIR` for an alternate persistent user-data location.
 - Telemetry snapshotting can grow large for very large flight logs. This
