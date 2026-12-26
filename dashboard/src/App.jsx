@@ -4,6 +4,7 @@ import FormatPrompt from './components/FormatPrompt';
 import Header from './components/Header';
 import MapContainer from './components/MapContainer';
 import OfflineMapManager from './components/OfflineMapManager';
+import MissionAgent from './components/MissionAgent';
 import { listMaps } from './services/maps';
 import Sidebar from './components/Sidebar/Sidebar';
 import { useLanguage } from './hooks/useLanguage';
@@ -101,6 +102,7 @@ export default function App() {
   const localMap = mapCatalog?.layers?.find(layer => layer.style === mapStyle);
 
 
+  const [agentPlanSettings, setAgentPlanSettings] = useState(null);
   const [savedMission, setSavedMission] = useState(null);
   const [draftMission, setDraftMission] = useState(null);
   const [editHistory, setEditHistory] = useState([]);
@@ -553,7 +555,9 @@ export default function App() {
 
     try {
       setLoading(true);
-      const missionData = await planMission(polygonPoints);
+      const missionData = agentPlanSettings
+        ? await planMission(polygonPoints, agentPlanSettings)
+        : await planMission(polygonPoints);
       setSavedMission(missionData);
       setDraftMission(missionData);
       setEditHistory([]);
@@ -564,7 +568,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [selectedDrone]);
+  }, [selectedDrone, agentPlanSettings]);
 
   const handleWaypointDragged = useCallback((index, lat, lon) => {
     setEditHistory((history) => {
@@ -759,6 +763,11 @@ export default function App() {
           onImageClick={setActiveImage}
         />
       </div>
+      <MissionAgent lang={lang} selectedMission={selectedMission}
+        missionLabel={missions.find(m => m.mission_id === selectedMission)?.filename
+          ? selectedMission + ' · ' + missions.find(m => m.mission_id === selectedMission).filename
+          : selectedMission}
+        missionRevision={missionRevision} onPlanSettings={setAgentPlanSettings} />
     </>
   );
 }
