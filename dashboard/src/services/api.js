@@ -231,15 +231,15 @@ export async function deleteCustomDrone(droneId) {
   return readJson(response, 'Failed to delete drone');
 }
 
-export async function planMission(area) {
+export async function planMission(area, settings = {}) {
   const response = await fetch('/plan_mission', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       area,
-      altitude_m: 100.0,
-      overlap_h: 0.7,
-      overlap_v: 0.7,
+      altitude_m: settings.altitude_m ?? 100.0,
+      overlap_h: settings.overlap_h ?? 0.7,
+      overlap_v: settings.overlap_v ?? 0.7,
     }),
   });
   return readJson(response, 'Failed to plan mission');

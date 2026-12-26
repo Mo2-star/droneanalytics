@@ -19,7 +19,7 @@ vi.mock('../../dashboard/src/components/Sidebar/Sidebar', () => ({ default: (pro
   <button id="add-format" onClick={() => props.onAddFormat(new File(['x'], 'sample.csv'))} />
   <output id="format-status">{props.formatStatus}</output>
 </div> }));
-vi.mock('../../dashboard/src/components/MapContainer', () => ({ default: ({ fpData, mapStyle }) => <><output id="map-data">{fpData?.mission_id}:{fpData?.count}</output><output id="map-style">{mapStyle}</output></> }));
+vi.mock('../../dashboard/src/components/MapContainer', () => ({ default: ({ fpData, mapStyle, onPolygonDrawn }) => <><button id="draw-area" onClick={() => onPolygonDrawn([{lat: 0.1, lon: 0.1}, {lat: 0.101, lon: 0.1}, {lat: 0.101, lon: 0.101}])}>Draw test area</button><output id="map-data">{fpData?.mission_id}:{fpData?.count}</output><output id="map-style">{mapStyle}</output></> }));
 vi.mock('../../dashboard/src/hooks/useLanguage', () => {
   const t = key => key;
   return { useLanguage: () => ({ lang: 'en', t, toggleLang: () => {} }) };
@@ -202,4 +202,16 @@ test('strict offline launch leaves online maps disabled', async () => {
   expect(container.querySelector('#osm-choice').disabled).toBe(true);
   await act(async () => container.querySelector('#osm-choice').click());
   expect(container.querySelector('#map-style').textContent).toBe('demo');
+});
+
+test('assistant settings reach existing planner only when an area is explicitly drawn', async () => {
+  api.planMission.mockResolvedValue({waypoints: [], route_distance_m: 0});
+  await act(async () => root.render(<App />));
+  const byLabel = label => [...container.querySelectorAll('button')].find(b => b.textContent === label);
+  await act(async () => byLabel('Mission assistant').click());
+  await act(async () => byLabel('Plan route').click());
+  await act(async () => byLabel('Apply to map planner').click());
+  expect(api.planMission).not.toHaveBeenCalled();
+  await act(async () => container.querySelector('#draw-area').click());
+  expect(api.planMission.mock.calls[0][1]).toEqual({altitude_m: 100, overlap_h: .7, overlap_v: .7});
 });

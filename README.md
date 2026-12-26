@@ -248,3 +248,8 @@ Build on a Windows PC with `BUILD_OFFLINE_INSTALLER.bat` or run the
 The bundled example is a **coordinate grid only**; for real geographic
 maps import your own licensed raster MBTiles packages using **Maps · Offline**.
 The offline map server only reads local files and never requests remote tiles. Normal launches can use interactive OpenStreetMap Online directly in the browser; there is no automatic fallback.
+
+
+## Mission assistant (offline MVP)
+
+Use the **Mission assistant** button to define requirements, configure the existing map planner and compare uploaded telemetry against confirmed limits. See [MISSION_AGENT.md](MISSION_AGENT.md). This guided assistant uses local rules, not a language model, and does not issue flight commands.
